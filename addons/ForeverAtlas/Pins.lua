@@ -11,8 +11,9 @@ local providers = {}
 local active, pool = {}, {}
 local layer, hovered
 local dirty = true
-local shownMap, shownScale, shownWidth, shownHeight
+local shownMap, shownScale, shownWidth, shownHeight, shownLeft, shownTop
 local sinceHover = 0
+local scanning = false -- a pin needs the layer to look for the pointer (see add)
 
 function ns.AddPinProvider(fn)
   providers[#providers + 1] = fn
@@ -21,6 +22,11 @@ end
 -- The providers, for the Forever Atlas map (Map.lua), which shows the same pins.
 function ns.PinProviders()
   return providers
+end
+
+-- The pins on the world map of the game now, for /fatlas status and the tests.
+function ns.WorldMapPins()
+  return active
 end
 
 function ns.RefreshPins()
@@ -80,8 +86,16 @@ local function acquire()
     pin = CreateFrame("Frame", nil, layer)
     pin.icon = pin:CreateTexture(nil, "ARTWORK")
     pin.icon:SetAllPoints()
-    pin:SetScript("OnEnter", showTooltip)
-    pin:SetScript("OnLeave", hideTooltip)
+    pin:SetScript("OnEnter", function(self)
+      hovered = self
+      showTooltip(self)
+    end)
+    pin:SetScript("OnLeave", function(self)
+      if hovered == self then
+        hovered = nil
+      end
+      hideTooltip(self)
+    end)
     pin:SetScript("OnMouseUp", function(self, button)
       if self.data and self.data.click and self:IsMouseOver() then
         self.data.click(button)
@@ -119,7 +133,20 @@ local function rebuild(mapID)
     pin.x, pin.y, pin.data = x / 100, y / 100, data
     pin:SetSize(data.size or 16, data.size or 16)
     ns.SetIcon(pin.icon, data.look)
-    pin:EnableMouse(data.click ~= nil)
+    -- A pin with a click takes the mouse. One without a click hears only the pointer (for its
+    -- tooltip), so a click goes through to the map under it. A client without that split
+    -- leaves such a pin deaf, and the layer looks for the pin under the pointer itself.
+    if data.click or not pin.SetMouseClickEnabled then
+      pin:EnableMouse(data.click ~= nil)
+      if pin.SetMouseClickEnabled then
+        pin:SetMouseClickEnabled(true)
+      end
+    else
+      pin:EnableMouse(true)
+      pin:SetMouseClickEnabled(false)
+      pin:SetMouseMotionEnabled(true)
+    end
+    pin.scanned = not data.click and not pin.SetMouseClickEnabled
     pin:Show()
     active[#active + 1] = pin
   end
@@ -129,23 +156,60 @@ local function rebuild(mapID)
       geterrorhandler()(err)
     end
   end
+  scanning = false
+  for _, pin in ipairs(active) do
+    scanning = scanning or pin.scanned
+  end
+end
+
+-- The part of the canvas that the map shows, in the units of the canvas (x from the left, y down
+-- from the top), or nil where it cannot be told.
+local function visibleRect(canvas)
+  local container = WorldMapFrame.ScrollContainer
+  if not container then
+    return nil
+  end
+  local cl, ct = canvas:GetLeft(), canvas:GetTop()
+  local l, r, t, b = container:GetLeft(), container:GetRight(), container:GetTop(), container:GetBottom()
+  local own, outer = canvas:GetEffectiveScale(), container:GetEffectiveScale()
+  local U = ns.Usable
+  -- A frame without a place on screen yet has no edges.
+  if not (U(cl) and U(ct) and U(l) and U(r) and U(t) and U(b) and U(own) and U(outer)) or own <= 0 then
+    return nil
+  end
+  local k = outer / own
+  return l * k - cl, r * k - cl, ct - t * k, ct - b * k
 end
 
 -- Pins keep their size on screen: the canvas scales with the zoom, each pin by the inverse.
+-- A pin outside the part of the map that shows is hidden: at a deep zoom most of them are.
 local function layout(canvas, scale, width, height)
+  local left, right, top, bottom = visibleRect(canvas)
   for _, pin in ipairs(active) do
     pin:SetScale(1 / scale)
     pin:ClearAllPoints()
     pin:SetPoint("CENTER", canvas, "TOPLEFT", width * pin.x * scale, -height * pin.y * scale)
+    local shown = true
+    if left then
+      -- The pin's place and half its size, in the units of the canvas.
+      local px, py, half = width * pin.x, height * pin.y, (pin.data.size or 16) / scale / 2
+      shown = px + half >= left and px - half <= right and py + half >= top and py - half <= bottom
+    end
+    if not shown and pin == hovered then
+      hideTooltip(pin)
+      hovered = nil
+    end
+    pin:SetShown(shown)
   end
 end
 
+-- Only for pins that cannot hear the pointer without taking clicks (see add): the pin under it.
 local function updateHover()
   local found
   local container = WorldMapFrame.ScrollContainer
   if not container or container:IsMouseOver() then
     for _, pin in ipairs(active) do
-      if not pin.data.click and pin:IsMouseOver() then
+      if pin.scanned and pin:IsShown() and pin:IsMouseOver() then
         found = pin
         break
       end
@@ -177,14 +241,18 @@ local function step(delta)
     rebuild(mapID)
     shownScale = nil
   end
-  if scale ~= shownScale or width ~= shownWidth or height ~= shownHeight then
-    shownScale, shownWidth, shownHeight = scale, width, height
+  -- The canvas moves when the player drags the map: the pins that show change with it.
+  local left, top = canvas:GetLeft(), canvas:GetTop()
+  if scale ~= shownScale or width ~= shownWidth or height ~= shownHeight or left ~= shownLeft or top ~= shownTop then
+    shownScale, shownWidth, shownHeight, shownLeft, shownTop = scale, width, height, left, top
     layout(canvas, scale, width, height)
   end
-  sinceHover = sinceHover + delta
-  if sinceHover >= HOVER_INTERVAL then
-    sinceHover = 0
-    updateHover()
+  if scanning then
+    sinceHover = sinceHover + delta
+    if sinceHover >= HOVER_INTERVAL then
+      sinceHover = 0
+      updateHover()
+    end
   end
 end
 

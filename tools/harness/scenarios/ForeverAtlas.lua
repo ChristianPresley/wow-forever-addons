@@ -731,6 +731,51 @@ do
   expect(not state.square and not state.scale and state.coords == nil and GetMinimapShape == nil, "turned off, the minimap is given back")
 end
 
+-- THE PINS ON THE GAME'S WORLD MAP (Pins.lua, the session of the pins). A pin outside the part
+-- of the map that shows is hidden, and one without a click hears the pointer but lets clicks
+-- through to the map.
+do
+  local container, canvas = WorldMapFrame.ScrollContainer, WorldMapFrame:GetCanvas()
+  container:ClearAllPoints()
+  container:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 0, 0)
+  container:SetSize(500, 400)
+  canvas:ClearAllPoints()
+  canvas:SetPoint("TOPLEFT", container, "TOPLEFT", 0, 0)
+  canvas:SetSize(1000, 800)
+  WorldMapFrame:Show()
+  ns.RefreshPins()
+  T.advance(0.2)
+  local function check(firstX, firstY)
+    local shown, hidden, wrong = 0, 0, 0
+    for _, pin in ipairs(ns.WorldMapPins()) do
+      local inside = pin.x * 1000 >= firstX - 20 and pin.x * 1000 <= firstX + 520 and pin.y * 800 >= firstY - 20 and pin.y * 800 <= firstY + 420
+      local clear = pin.x * 1000 < firstX - 40 or pin.x * 1000 > firstX + 540 or pin.y * 800 < firstY - 40 or pin.y * 800 > firstY + 440
+      if pin:IsShown() then
+        shown = shown + 1
+        wrong = wrong + (clear and 1 or 0)
+      else
+        hidden = hidden + 1
+        wrong = wrong + (inside and 1 or 0)
+      end
+    end
+    return shown, hidden, wrong
+  end
+  local shown, hidden, wrong = check(0, 0)
+  expect(#ns.WorldMapPins() > 0 and wrong == 0, "the pins in the part of the map that shows are shown, the others hidden, got " .. shown .. " shown, " .. hidden .. " hidden, " .. wrong .. " wrong")
+  -- The player drags the map: the canvas moves, and the pins that show change with it.
+  canvas:ClearAllPoints()
+  canvas:SetPoint("TOPLEFT", container, "TOPLEFT", -500, -400)
+  T.advance(0.2)
+  local shown2, hidden2, wrong2 = check(500, 400)
+  expect(wrong2 == 0 and (shown2 ~= shown or hidden2 ~= hidden or (shown == 0 and shown2 == 0)), "after a drag other pins show, got " .. shown2 .. " shown, " .. wrong2 .. " wrong")
+  for _, pin in ipairs(ns.WorldMapPins()) do
+    expect(not pin.scanned, "a pin hears the pointer itself: the layer does not look for it")
+  end
+  canvas:ClearAllPoints()
+  canvas:SetPoint("TOPLEFT", container, "TOPLEFT", 0, 0)
+  WorldMapFrame:Hide()
+end
+
 -- POSITION (Position.lua, the session of the pins). The file of positions that every Forever
 -- addon keeps a copy of: world and map positions, distance and direction, maps without a place.
 do
