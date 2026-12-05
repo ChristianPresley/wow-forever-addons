@@ -300,6 +300,14 @@ local function kindOf(name)
         end
       end
     end,
+    -- A new field: the driver looks at who writes it (H.onNewField; a field of a frame of the
+    -- game that addon code writes taints the game's code that reads it).
+    __newindex = function(object, key, value)
+      if H.onNewField then
+        H.onNewField(object, key)
+      end
+      rawset(object, key, value)
+    end,
   }
   kinds[name] = kind
   return kind

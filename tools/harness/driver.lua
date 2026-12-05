@@ -787,6 +787,31 @@ local function replacedFunctions()
   end
 end
 
+-- A field that addon code writes on a frame of the game taints that field: the game's own code
+-- that reads it later runs as the addon's, and its protected actions are refused (the game's
+-- Logs/taint.log names the field). The stand-in sees a new field, not a field that the frame
+-- already has. A scenario file writes fields for its tests and is not the addon.
+local taintedFields = {}
+-- A frame of the game: one made before the addon's files loaded, or one the stand-in marks.
+local madeBeforeAddon = H.made
+function H.onNewField(object, key)
+  local state = rawget(object, "__state")
+  if not (H.gameFrameSet[object] or (state and state.made < madeBeforeAddon)) then
+    return
+  end
+  local info = H.debug.getinfo(3, "Sl")
+  if not info or info.what == "C" or info.source:find("^=harness/") then
+    return
+  end
+  local frameName = object.GetName and object:GetName() or nil
+  local label = (frameName or ("a " .. (object.GetObjectType and object:GetObjectType() or "frame") .. " of the game")) .. "." .. realTostring(key)
+  if taintedFields[label] then
+    return
+  end
+  taintedFields[label] = true
+  fail("taint", info.short_src .. ":" .. info.currentline .. ": the addon wrote the field " .. label .. " on a frame of the game: the game's code that reads the frame then runs tainted. Keep the addon's data in a table of its own, keyed by the frame")
+end
+
 -- The game loads the files of the addon, then its saved variables, then sends ADDON_LOADED.
 for _, file in ipairs(addon.files) do
   counts.files = counts.files + 1

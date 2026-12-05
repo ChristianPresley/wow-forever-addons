@@ -586,6 +586,15 @@ mod tests {
     }
 
     #[test]
+    fn a_new_field_on_a_frame_of_the_game_is_taint() {
+        let (failures, _) = check(r#"WorldMapFrame.myAddonMark = true"#);
+        assert!(failures.iter().any(|failure| failure.contains("taint") && failure.contains("WorldMapFrame.myAddonMark")), "{failures:?}");
+        // A table of the addon's own, keyed by the frame, is the way.
+        let (failures, _) = check(r#"local marks = {}; marks[WorldMapFrame] = true; local f = CreateFrame("Frame"); f.mine = true"#);
+        assert!(failures.is_empty(), "{failures:?}");
+    }
+
+    #[test]
     fn an_error_with_a_secret_value_names_the_call_that_made_it() {
         // The amount comes from a call on one line and is used on another, after a text was
         // made from it: the error names the call and the line of the addon that called it.
