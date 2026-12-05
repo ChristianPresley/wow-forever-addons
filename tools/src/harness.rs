@@ -586,6 +586,26 @@ mod tests {
     }
 
     #[test]
+    fn an_error_with_a_secret_value_names_the_call_that_made_it() {
+        // The amount comes from a call on one line and is used on another, after a text was
+        // made from it: the error names the call and the line of the addon that called it.
+        let (failures, _) = check(
+            r#"
+            local f = CreateFrame("Frame")
+            f:SetScript("OnUpdate", function()
+              local amount = C_DamageMeter.GetCombatSessionFromType(1, 1).totalAmount
+              local text = "x" .. amount
+              local more = text + 1
+            end)
+            "#,
+        );
+        assert!(
+            failures.iter().any(|failure| failure.contains("came from C_DamageMeter.GetCombatSessionFromType() at ") && failure.contains(":4)")),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
     fn a_secret_value_has_its_real_type_and_is_refused_as_an_argument() {
         // `type` of a secret number is "number", as in the game, so a guard that tests the type
         // first and calculates after it fails. Only in a fight.

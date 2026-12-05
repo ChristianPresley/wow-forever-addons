@@ -68,18 +68,26 @@ H.realType, H.realTostring = realType, realTostring
 
 -- Raises an error at the line of the addon that called into the stand-in: the nearest place on
 -- the stack that is not a file of this folder.
-local function fail(message)
+-- The nearest place of the addon on the stack, as "file:line", or nil.
+function H.addonPlace()
   local getinfo = H.debug.getinfo
-  local level = 2
+  local level = 3
   while true do
     local info = getinfo(level, "Sl")
     if not info then
-      break
+      return nil
     end
     if info.what ~= "C" and info.currentline > 0 and not info.source:find("^=harness/") then
-      error(info.short_src .. ":" .. info.currentline .. ": " .. message, 0)
+      return info.short_src .. ":" .. info.currentline
     end
     level = level + 1
+  end
+end
+
+local function fail(message)
+  local place = H.addonPlace()
+  if place then
+    error(place .. ": " .. message, 0)
   end
   error(message, 0)
 end
@@ -111,16 +119,39 @@ H.pack = pack
 local secrets = setmetatable({}, { __mode = "k" })
 H.secrets = secrets
 
-local secretMeta
-local function refuse()
-  fail("attempt to calculate with or compare a secret value")
+-- Where each secret value was made: the call or event of the game that gave it
+-- (H.secretSource while the stand-in makes the values of a call), and the place of the addon
+-- that called. A value made from another one (`..`, tostring, format) keeps its origin, so an
+-- error names the call that the addon has to look at.
+H.secretOrigins = setmetatable({}, { __mode = "k" })
+H.secretSource = nil
+
+function H.secretOriginText(...)
+  for i = 1, select("#", ...) do
+    local origin = H.secretOrigins[(select(i, ...))]
+    if origin then
+      local text = " (the secret value came from " .. (origin.source or "the stand-in")
+      if origin.place then
+        text = text .. " at " .. origin.place
+      end
+      return text .. ")"
+    end
+  end
+  return ""
 end
 
-function H.secret(value)
+local secretMeta
+local function refuse(a, b)
+  fail("attempt to calculate with or compare a secret value" .. H.secretOriginText(a, b))
+end
+
+-- `from`: a secret value whose origin the new one keeps.
+function H.secret(value, from)
   if secrets[value] ~= nil then
     return value
   end
   local proxy = newproxy(true)
+  H.secretOrigins[proxy] = (from and H.secretOrigins[from]) or { source = H.secretSource, place = H.addonPlace() }
   local meta = getmetatable(proxy)
   for key, handler in pairs(secretMeta) do
     meta[key] = handler
@@ -143,7 +174,7 @@ secretMeta = {
     if secrets[b] ~= nil then
       right = secrets[b]
     end
-    return H.secret(realTostring(left) .. realTostring(right))
+    return H.secret(realTostring(left) .. realTostring(right), secrets[a] ~= nil and a or b)
   end,
   __tostring = function()
     return "<secret>"
@@ -165,7 +196,7 @@ function type(value)
 end
 function tostring(value)
   if secrets[value] ~= nil then
-    return H.secret(realTostring(secrets[value]))
+    return H.secret(realTostring(secrets[value]), value)
   end
   return realTostring(value)
 end
@@ -311,7 +342,7 @@ function AbbreviateNumbers(value, options)
     end
   end
   if secrets[value] ~= nil then
-    return H.secret(text)
+    return H.secret(text, value)
   end
   return text
 end
@@ -323,7 +354,7 @@ function BreakUpLargeNumbers(value)
     fail("BreakUpLargeNumbers: a number is needed, got " .. realType(number))
   end
   local text = realTostring(number)
-  return secrets[value] ~= nil and H.secret(text) or text
+  return secrets[value] ~= nil and H.secret(text, value) or text
 end
 
 -- string.format takes a secret value and gives a secret text. This is not in Blizzard's
@@ -334,7 +365,8 @@ function string.format(pattern, ...)
   local args, n, secret = { ... }, select("#", ...), false
   for i = 1, n do
     if secrets[args[i]] ~= nil then
-      args[i], secret = secrets[args[i]], true
+      secret = secret or args[i]
+      args[i] = secrets[args[i]]
     end
   end
   local ok, text = pcall(plainFormat, pattern, unpack(args, 1, n))
@@ -342,7 +374,7 @@ function string.format(pattern, ...)
     -- The error belongs to the line that called string.format.
     fail((realTostring(text):gsub("'plainFormat'", "'format'"):gsub("^.-:%d+: ", "")))
   end
-  return secret and H.secret(text) or text
+  return secret and H.secret(text, secret) or text
 end
 format = string.format
 
@@ -711,9 +743,12 @@ local function conceal(codes, never, inner, all, n, out)
 end
 
 local function concealResults(key, spec, n, out, ...)
+  local saved = H.secretSource
+  H.secretSource = key and (key .. "()") or saved
   conceal(spec.returns, key and snapshot.neverSecret[key], function(index)
     return key and snapshot.innerTypes[key .. "@" .. index]
   end, (key and SECRET_AT_ALL_TIMES[key]) or secretNow(key and snapshot.secretWhen[key], spec, ...), n, out)
+  H.secretSource = saved
 end
 
 -- The same for the arguments of an event that the driver sends. An event with SecretPayloads
@@ -721,7 +756,10 @@ end
 function H.concealPayload(event, values, n)
   local flags = snapshot.eventFlags[event] or ""
   local all = (flags:find("S", 1, true) ~= nil and inFight()) or secretNow(snapshot.eventSecretWhen[event], nil, unpack(values, 1, n))
+  local saved = H.secretSource
+  H.secretSource = "the event " .. event
   conceal(parseCodes(snapshot.events[event] or ""), snapshot.eventNeverSecret[event], function() return nil end, all, n, values)
+  H.secretSource = saved
 end
 
 -- The results of a stand-in: defaults of the documented kinds, secret where the documentation
