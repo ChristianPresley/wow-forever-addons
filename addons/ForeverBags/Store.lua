@@ -12,7 +12,12 @@ local BANK_FIRST, BANK_LAST = 6, 14 -- the bank tabs of the character
 local ACCOUNT_FIRST, ACCOUNT_LAST = 15, 23 -- the bank tabs that all characters share
 local EQUIPMENT_SLOTS = 19
 
+-- The places of the items of a character, in the order of the lines of the tooltip.
+ns.PARTS = { "bags", "bank", "equipped", "mail" }
+local ATTACHMENTS = 16 -- ATTACHMENTS_MAX_RECEIVE of the game's MailFrame.lua
+
 local bankOpen = false
+local mailOpen = false
 local listeners = {}
 
 -- fn runs after the stored items of this character changed.
@@ -95,7 +100,7 @@ function ns.Me()
   me.realm = ns.RealmName() or "?"
   me.class = select(2, UnitClass("player"))
   me.level = UnitLevel("player")
-  for _, part in ipairs({ "bags", "bank", "equipped" }) do
+  for _, part in ipairs(ns.PARTS) do
     if type(me[part]) ~= "table" then
       me[part] = {}
     end
@@ -197,6 +202,32 @@ local function scanBank()
   end
 end
 
+-- Only while the mailbox is open: the items attached to the mail in the inbox. The game shows
+-- at most 50 mails at a time; the others are counted when the player opens the mailbox again.
+local function scanMail()
+  if not mailOpen then
+    return
+  end
+  local counts = {}
+  local okCount, shown = pcall(GetInboxNumItems)
+  for index = 1, okCount and type(shown) == "number" and shown or 0 do
+    local okHeader, itemCount = pcall(function()
+      return (select(8, GetInboxHeaderInfo(index)))
+    end)
+    if okHeader and type(itemCount) == "number" and itemCount > 0 then
+      for attachment = 1, ATTACHMENTS do
+        local okItem, _, itemID, _, count = pcall(GetInboxItem, index, attachment)
+        if okItem and type(itemID) == "number" then
+          counts[itemID] = (counts[itemID] or 0) + (type(count) == "number" and count or 1)
+        end
+      end
+    end
+  end
+  local me = ns.Me()
+  me.mail = counts
+  me.mailSeen = time()
+end
+
 function ns.BankIsOpen()
   return bankOpen
 end
@@ -228,17 +259,18 @@ local function part(record, name, itemID)
   return type(count) == "number" and count or 0
 end
 
--- Who owns an item: { { key, record, isMe, bags, bank, equipped, total }, ... } for the characters
--- with at least one, then the count in the shared bank, then the total of all.
+-- Who owns an item: { { key, record, isMe, total, and a count for each of ns.PARTS }, ... } for
+-- the characters with at least one, then the count in the shared bank, then the total of all.
 function ns.Owners(itemID)
   local owners, total = {}, 0
   for _, character in ipairs(ns.Characters()) do
-    local bags = part(character.record, "bags", itemID)
-    local bank = part(character.record, "bank", itemID)
-    local equipped = part(character.record, "equipped", itemID)
-    local sum = bags + bank + equipped
+    local sum = 0
+    for _, name in ipairs(ns.PARTS) do
+      character[name] = part(character.record, name, itemID)
+      sum = sum + character[name]
+    end
     if sum > 0 then
-      character.bags, character.bank, character.equipped, character.total = bags, bank, equipped, sum
+      character.total = sum
       owners[#owners + 1] = character
       total = total + sum
     end
@@ -285,6 +317,7 @@ local function scan()
   pcall(scanBags)
   pcall(scanEquipped)
   pcall(scanBank)
+  pcall(scanMail)
   changed()
 end
 
@@ -348,11 +381,18 @@ ns.OnLogin(function()
   for _, event in ipairs({
     "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD",
     "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",
+    "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_CLOSED",
   }) do
     pcall(events.RegisterEvent, events, event)
   end
   events:SetScript("OnEvent", function(_, event)
-    if event == "BANKFRAME_OPENED" then
+    if event == "MAIL_SHOW" then
+      mailOpen = true
+    elseif event == "MAIL_CLOSED" then
+      -- A last look, then the mailbox is closed.
+      pcall(scanMail)
+      mailOpen = false
+    elseif event == "BANKFRAME_OPENED" then
       bankOpen = true
     elseif event == "BANKFRAME_CLOSED" then
       -- A last look, then the bank is closed.

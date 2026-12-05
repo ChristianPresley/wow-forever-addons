@@ -51,9 +51,9 @@ local function collect()
   local totals = {}
   for _, character in ipairs(ns.Characters()) do
     if not onlyCharacter or character.key == onlyCharacter then
-      add(totals, character.record.bags)
-      add(totals, character.record.bank)
-      add(totals, character.record.equipped)
+      for _, part in ipairs(ns.PARTS) do
+        add(totals, character.record[part])
+      end
     end
   end
   if not onlyCharacter then
@@ -86,14 +86,10 @@ function ns.OwnerLines(itemID)
   local lines = {}
   for _, owner in ipairs(owners) do
     local parts = {}
-    if owner.bags > 0 then
-      parts[#parts + 1] = "bags " .. owner.bags
-    end
-    if owner.bank > 0 then
-      parts[#parts + 1] = "bank " .. owner.bank
-    end
-    if owner.equipped > 0 then
-      parts[#parts + 1] = "equipped " .. owner.equipped
+    for _, part in ipairs(ns.PARTS) do
+      if owner[part] > 0 then
+        parts[#parts + 1] = part .. " " .. owner[part]
+      end
     end
     lines[#lines + 1] = {
       name = owner.record.name or owner.key,

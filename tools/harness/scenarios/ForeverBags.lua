@@ -37,6 +37,16 @@ expect(tooltipOf(2589) == "", "with both options off the tooltip gets no line")
 ns.SetOption("tooltipAlts", true)
 ns.SetOption("tooltipCounts", true)
 ForeverBagsDB.accountBank[2589] = nil
+-- Mail: the items attached to mail count, in the list and the tooltip.
+ForeverBagsDB.characters["Alt-TestRealm"].mail = { [2589] = 4 }
+lines = ns.OwnerLines(2589)
+expect(lines[2].text == "52 (bags 8, bank 40, mail 4)", "the mail of the other character counts, got " .. tostring(lines[2].text))
+ForeverBagsDB.characters["Alt-TestRealm"].mail = nil
+T.fire("MAIL_SHOW")
+T.advance(1)
+expect(me.mailSeen ~= nil and type(me.mail) == "table" and next(me.mail) == nil, "the open mailbox is read: the invoice of the stand-in has no items")
+T.fire("MAIL_CLOSED")
+T.advance(1)
 T.slash("/fbags", "count " .. H.itemLink(2589))
 T.slash("/fbags", "characters")
 expect(T.printed("Gold of all characters"), "/fbags characters prints the gold of all characters")
