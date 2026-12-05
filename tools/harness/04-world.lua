@@ -1347,16 +1347,22 @@ setGlobal("GetInboxInvoiceInfo", function(index)
     return "seller", "Linen Cloth", "Buyer", 1000, 1000, 50, 50, 0, 0, 0, 20, false
   end
 end, MAIL_FRAME)
+-- H.world.mailAttachment: the one mail also carries 4 Linen Cloth (2589) as its attachment 1.
 setGlobal("GetInboxHeaderInfo", function()
-  return nil, nil, "Auction House", "Auction successful: Linen Cloth", 1000, 0, 29.5, 0, false
+  return nil, nil, "Auction House", "Auction successful: Linen Cloth", 1000, 0, 29.5, H.world.mailAttachment and 1 or 0, false
 end, MAIL_FRAME)
 -- The game's MailFrame.lua calls TakeInboxMoney(self.mailIndex) and AutoLootMailItem(index).
 -- The stand-in notes each call; the mail stays.
 setGlobal("TakeInboxMoney", function(index) did("take inbox money", index) end, MAIL_FRAME)
 setGlobal("AutoLootMailItem", function(index) did("loot mail", index) end, MAIL_FRAME)
 -- An attachment of a mail: name, itemID, texture, count, quality, canUse, isCurrency (MailFrame.lua
--- reads them so). The one mail of the stand-in, an invoice, has none.
-setGlobal("GetInboxItem", function() return nil end, MAIL_FRAME)
+-- reads them so). The one mail of the stand-in has none unless H.world.mailAttachment is set.
+setGlobal("GetInboxItem", function(index, attachment)
+  if H.world.mailAttachment and index == 1 and attachment == 1 then
+    return ITEMS[2589].name, 2589, ITEMS[2589].icon, 4, ITEMS[2589].quality, true, false
+  end
+  return nil
+end, MAIL_FRAME)
 -- The loot window: H.world.loot is the list of its items, each { name, quest, questID }. The
 -- window is empty until a scenario sets it. LootFrame.lua:227-228 calls GetNumLootItems and
 -- GetLootSlotInfo(slot) and takes ten results from the second: texture, item, quantity,
