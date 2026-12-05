@@ -783,3 +783,34 @@ do
   T.fire("ZONE_CHANGED_NEW_AREA")
   expect(#heard == 2 and heard[1] == 37, "every listener hears of the new zone, got " .. #heard)
 end
+
+-- MAPS WITHOUT A PLACE: a dungeon with no parent map and no world position (The Deadmines, 291),
+-- and a place where the game gives no map at all. Nothing raises an error, and what needs a
+-- world position (terrain, the zones around, the next zone) is left out.
+do
+  local P = ns.Position
+  P.ClearCache()
+  expect(P.MapRect(H.instanceMap) == nil and P.World(H.instanceMap, 50, 50) == nil, "a dungeon without a world position has no corners")
+  expect(P.WorldMap(H.instanceMap) == nil, "and no map above it with a world position")
+  expect(P.ToMap(0, 500, 500, H.instanceMap, true) == nil, "a world position does not land on it")
+  ns.ShowMap(37)
+  H.world.instance = true
+  local okShow, shown = pcall(ns.ShowMap)
+  expect(okShow and shown == true, "the map opens in a dungeon without an error")
+  local view = ns.MapView()
+  expect(view.terrain == nil and view.pan == nil or view.mapID ~= H.instanceMap, "a map without a world position has no terrain and no way to the next zone")
+  local okStatus = pcall(ns.PrintMapStatus)
+  expect(okStatus, "/fatlas status works in a dungeon")
+  local okPan = pcall(ns.PanMapTo, 1.2, 0.5)
+  expect(okPan, "moving the map past its edge in a dungeon raises no error")
+  H.world.instance = false
+  H.world.noMap = true
+  local okNone, none = pcall(ns.ShowMap)
+  expect(okNone and none == true and ns.MapView().mapID ~= nil, "where the game has no map, the map that was open stays")
+  local okArrow = pcall(ns.ZoomMap, 1)
+  expect(okArrow, "and it still zooms")
+  H.world.noMap = false
+  ns.ShowMap(37)
+  ForeverAtlasMap:Hide()
+  P.ClearCache()
+end
