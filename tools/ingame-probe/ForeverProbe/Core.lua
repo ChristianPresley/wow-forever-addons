@@ -541,12 +541,101 @@ local function run()
 
   -- The cases of a fight of this session or an earlier one stay.
   local fight = ForeverProbeDB and ForeverProbeDB.fight
-  ForeverProbeDB = { client = (select(4, GetBuildInfo())), build = (select(2, GetBuildInfo())), lines = lines, fight = fight }
+  local old = type(ForeverProbeDB) == "table" and ForeverProbeDB or {}
+  ForeverProbeDB = { client = (select(4, GetBuildInfo())), build = (select(2, GetBuildInfo())), lines = lines, fight = fight, loads = old.loads, empty = old.empty, live = old.live }
   for _, line in ipairs(lines) do
     printLine(line)
   end
   print("|cff66ccffForever Probe|r " .. #lines .. " cases. They are saved after /reload.")
 end
 
+---------------------------------------------------------------------------------------------------
+-- Live cases for the observability app (research/observability/design.md, P1 and P3): how soon
+-- a line reaches a file on disk. Each writes a marker "FPROBE-<time()>-<kind>"; on the computer,
+-- `cargo dev observe-probe` watches Logs/WoWChatLog.txt, Logs/taint.log and the saved variables
+-- of this probe and prints how many seconds after its time each marker appeared.
+--   chat:   joins a private channel of its own, turns chat logging on, sends the marker there,
+--           and turns chat logging back off after 60 seconds if it was off
+--   taint:  needs /console taintLog 1; sets a global named after the marker and reads it in
+--           securecallfunction, as Blizzard's code reads an addon's global
+--   reload: the marker is saved in ForeverProbeDB.live; type /reload after it
+-- Saved variables at startup: ForeverProbeDB.loads counts each ADDON_LOADED that found the
+-- saved table, and ForeverProbeDB.empty each one that did not.
+
+local loader = CreateFrame("Frame")
+loader:RegisterEvent("ADDON_LOADED")
+loader:SetScript("OnEvent", function(_, _, name)
+  if name ~= "ForeverProbe" then
+    return
+  end
+  if type(ForeverProbeDB) == "table" then
+    ForeverProbeDB.loads = (ForeverProbeDB.loads or 0) + 1
+  else
+    ForeverProbeDB = { empty = 1 }
+  end
+end)
+
+local function marker(kind)
+  return "FPROBE-" .. time() .. "-" .. kind
+end
+
+local function live()
+  ForeverProbeDB = ForeverProbeDB or {}
+  local lines = {}
+  case("saved variables at startup: loads, empty", function()
+    return ForeverProbeDB.loads or 0, ForeverProbeDB.empty or 0
+  end, lines)
+  case("the CVar taintLog now", function() return C_CVar.GetCVar("taintLog") end, lines)
+
+  local chatMark = marker("chat")
+  case("chat: a private channel, chat logging on, the marker sent", function()
+    local wasLogging = LoggingChat()
+    local channel = "FProbe" .. (time() % 100000)
+    JoinTemporaryChannel(channel)
+    LoggingChat(true)
+    -- JoinTemporaryChannel, LoggingChat, GetChannelName and LeaveChannelByName are old globals
+    -- of the client that Blizzard's documentation does not list: an error is printed.
+    C_Timer.After(2, function()
+      local ok, err = pcall(function()
+        local id = GetChannelName(channel)
+        SendChatMessage(chatMark, "CHANNEL", nil, id)
+        print("|cff66ccffForever Probe|r sent " .. chatMark .. " to channel " .. tostring(id))
+      end)
+      if not ok then
+        print("|cff66ccffForever Probe|r chat case failed: " .. tostring(err))
+      end
+      C_Timer.After(60, function()
+        pcall(LeaveChannelByName, channel)
+        if not wasLogging then
+          pcall(LoggingChat, false)
+        end
+      end)
+    end)
+    return chatMark, wasLogging
+  end, lines)
+
+  local taintMark = marker("taint")
+  case("taint: a global read by securecallfunction", function()
+    local name = taintMark:gsub("-", "_")
+    _G[name] = true
+    securecallfunction(function() return _G[name] end)
+    return name
+  end, lines)
+
+  local reloadMark = marker("reload")
+  ForeverProbeDB.live = reloadMark
+  lines[#lines + 1] = "reload: " .. reloadMark .. " is saved; type /reload now"
+
+  for _, line in ipairs(lines) do
+    printLine(line)
+  end
+end
+
 SLASH_FOREVERPROBE1 = "/foreverprobe"
-SlashCmdList["FOREVERPROBE"] = run
+SlashCmdList["FOREVERPROBE"] = function(arg)
+  if arg == "live" then
+    live()
+  else
+    run()
+  end
+end
