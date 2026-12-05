@@ -439,6 +439,8 @@ do
     local wide = (mapID == 37 or mapID == 52) and 0.5 or 1
     return 0, CreateVector2D(1000 - position.y * 1000, 1000 - (left + position.x * wide) * 1000)
   end
+  -- The map reads the corners through Position.lua, which keeps what it read.
+  ns.Position.ClearCache()
   ns.ShowMap(13)
   ns.ShowMap(37)
   while ns.MapView().scale / ns.MapView().minScale < 3.2 do
@@ -456,6 +458,7 @@ do
   expect(T.printed("placed by the world"), "/fatlas status says that the world placed the new zone")
   expect(ns.PanMapTo(-0.03, 0.4) == true and view.mapID == 37, "and back by the world")
   C_Map.GetWorldPosFromMapPos = worldPos
+  ns.Position.ClearCache()
   ns.ShowMap(13)
   ns.ShowMap(37)
 end

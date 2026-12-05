@@ -84,6 +84,9 @@ local hovered -- the pin whose tooltip shows
 local labels, labelPool = {}, {} -- the names of the zones of a continent
 local highlight, highlightKey -- the zone under the pointer, lit up
 local sinceRefresh = 0
+local REFRESH_QUIET_SECONDS = 10 -- out of a group the pins are read again this often
+local placed = 0 -- how many times the map was placed: a change means the pins moved
+local lastPointer = { text = "" } -- the pointer at the last look, and its part of the line under the map
 local stale = false -- the game said that something on the map changed: the pins are read again soon
 local STALE_SECONDS = 0.25 -- many events in a row make one new reading
 
@@ -320,26 +323,31 @@ end
 -- The terrain images of a map: puts them on the canvas, by the number of each one, and
 -- returns { tileWidth, columns, rows, world, first } or nil. tileWidth is the width of one
 -- image as a part of the map.
+-- The world places of the corners of a map (north and west, in yards), from Position.lua, or nil.
+-- A map with no extent along a world axis has no use here.
+local function cornersOf(mapID)
+  local world, northA, westA, northB, westB = ns.Position.MapRect(mapID)
+  if not world or northA == northB or westA == westB then
+    return nil
+  end
+  return { world = world, northA = northA, westA = westA, northB = northB, westB = westB }
+end
+
 local function loadTerrain(mapID)
   if terrainFrame then
     terrainFrame:Hide()
   end
-  if not (ns.GetOption("terrainDetail") and C_Map.GetWorldPosFromMapPos and CreateVector2D) then
+  if not ns.GetOption("terrainDetail") then
     return nil
   end
-  -- The world place of the top left and of the bottom right corner of the map. The game gives a
-  -- place as north and west, in yards.
-  local okA, world, cornerA = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(0, 0))
-  local okB, _, cornerB = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(1, 1))
-  local images = okA and ns.TERRAIN_IMAGES and ns.TERRAIN_IMAGES[world]
-  if not (images and okB and type(cornerA) == "table" and type(cornerB) == "table") then
+  -- The world place of the top left and of the bottom right corner of the map (Position.lua).
+  -- The game gives a place as north and west, in yards.
+  local corners = cornersOf(mapID)
+  local images = corners and ns.TERRAIN_IMAGES and ns.TERRAIN_IMAGES[corners.world]
+  if not images then
     return nil
   end
-  local northA, westA = cornerA:GetXY()
-  local northB, westB = cornerB:GetXY()
-  if not (ns.Usable(northA) and ns.Usable(westA) and ns.Usable(northB) and ns.Usable(westB)) or northA == northB or westA == westB then
-    return nil
-  end
+  local world, northA, westA, northB, westB = corners.world, corners.northA, corners.westA, corners.northB, corners.westB
   -- The number of an image: 32 minus the place in squares. The first number of the file name
   -- is for west, the second for north.
   -- A map that ends exactly on the edge of a square does not need the square past that edge.
@@ -893,10 +901,20 @@ local function place()
     tile:SetAlpha(paint)
   end
   local mapWidth, mapHeight = view.width * view.scale, view.height * view.scale
+  -- A pin outside the window is hidden and not placed: the next place() shows it when the map
+  -- moves it back in.
+  local width, height = viewportSize()
   for _, pin in ipairs(pins) do
-    pin:ClearAllPoints()
-    pin:SetPoint("CENTER", viewport, "TOPLEFT", view.x + pin.x * mapWidth, -(view.y + pin.y * mapHeight))
+    local px, py = view.x + pin.x * mapWidth, view.y + pin.y * mapHeight
+    local reach = (pin.data and pin.data.size or 16) / 2
+    local inside = px >= -reach and px <= width + reach and py >= -reach and py <= height + reach
+    if inside then
+      pin:ClearAllPoints()
+      pin:SetPoint("CENTER", viewport, "TOPLEFT", px, -py)
+    end
+    pin:SetShown(inside)
   end
+  placed = placed + 1
   for _, label in ipairs(labels) do
     label:ClearAllPoints()
     label:SetPoint("CENTER", viewport, "TOPLEFT", view.x + label.x * mapWidth, -(view.y + label.y * mapHeight))
@@ -956,23 +974,6 @@ local function panFor(mapID)
   return nil
 end
 
--- The world places of the corners of a map (north and west, in yards), or nil.
-local function cornersOf(mapID)
-  if not (C_Map.GetWorldPosFromMapPos and CreateVector2D) then
-    return nil
-  end
-  local okA, world, cornerA = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(0, 0))
-  local okB, _, cornerB = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(1, 1))
-  if not (okA and okB and type(cornerA) == "table" and type(cornerB) == "table") then
-    return nil
-  end
-  local northA, westA = cornerA:GetXY()
-  local northB, westB = cornerB:GetXY()
-  if not (ns.Usable(northA) and ns.Usable(westA) and ns.Usable(northB) and ns.Usable(westB)) or northA == northB or westA == westB then
-    return nil
-  end
-  return { world = world, northA = northA, westA = westA, northB = northB, westB = westB }
-end
 
 -- Where another zone of the same continent lies on a zone, with that zone from 0 to 1:
 -- { x0, x1, y0, y1, by }. `from` and `to` are the places of the two on the continent. By the
@@ -1301,6 +1302,14 @@ local function updateInfo()
   local playerX, playerY = placeArrow()
   local text = playerX and string.format("You: %.1f, %.1f", playerX, playerY) or "You are not on this map"
   local px, py = pointer()
+  -- The pins under the pointer, the zone that lights up and the name under it change only when
+  -- the pointer or the map moved.
+  local still = px == lastPointer.px and py == lastPointer.py and placed == lastPointer.placed
+  lastPointer.px, lastPointer.py, lastPointer.placed = px, py, placed
+  if still then
+    window.info:SetText(text .. lastPointer.text)
+    return
+  end
   local zone, overX, overY
   if px then
     local mapX, mapY = toMap(px, py)
@@ -1316,6 +1325,7 @@ local function updateInfo()
     updateHover(overX and px or nil, py)
   end
   updateHighlight(overX, overY)
+  lastPointer.text = overX and string.format("     Pointer: %.1f, %.1f", overX * 100, overY * 100) or ""
   window.info:SetText(text)
   window.zone:SetText(type(zone) == "string" and zone or "")
 end
@@ -1351,8 +1361,11 @@ local function onUpdate(_, elapsed)
   -- The pins are read again every few seconds (group members move), and soon after the game
   -- said that something changed. Not while the player moves or zooms the map: that must stay
   -- smooth. Not while a tooltip of a pin shows: the new pins would take it away under the pointer.
+  -- Without a group nothing on the map moves by itself: the game's events make the pins stale,
+  -- and a slow reading catches what sends no event.
   sinceRefresh = sinceRefresh + elapsed
-  local due = sinceRefresh >= REFRESH_SECONDS or (stale and sinceRefresh >= STALE_SECONDS)
+  local every = (IsInGroup and IsInGroup()) and REFRESH_SECONDS or REFRESH_QUIET_SECONDS
+  local due = sinceRefresh >= every or (stale and sinceRefresh >= STALE_SECONDS)
   if due and not drag and view.scale == view.target and not hovered then
     sinceRefresh = 0
     stale = false
