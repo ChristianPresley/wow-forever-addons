@@ -48,6 +48,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A build or run failure of the tool is not a change of names: it fails the job.
+          if ! grep -Eq "^  (added|changed|removed) " ui-names.log; then
+            echo "cargo dev ui-names failed without a list of changed names"
+            exit 1
+          fi
           echo "::warning title=UI names changed in Blizzard's files::cargo dev ui-names ui-source/Interface/AddOns --check reports changes; see the issue."
           title="UI names changed in Blizzard's files"
           {
@@ -60,6 +65,12 @@ jobs:
           } > body.md
           number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
           if [ -n "$number" ]; then
+            # Comment only when the list differs from the one the issue last got.
+            last=$(gh issue view "$number" --json comments,body --jq '(.comments | last | .body) // .body')
+            if [ "$(printf '%s' "$last" | sed -n '/^```$/,/^```$/p')" = "$(sed -n '/^```$/,/^```$/p' body.md)" ]; then
+              echo "The UI names are as the issue already says: no new comment."
+              exit 0
+            fi
             gh issue comment "$number" --body-file body.md
           else
             gh issue create --title "$title" --body-file body.md
