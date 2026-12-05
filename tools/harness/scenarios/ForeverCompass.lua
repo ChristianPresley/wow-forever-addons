@@ -140,7 +140,7 @@ for _, frame in ipairs(H.frames) do
 end
 expect(ns.TrackerQuest(1) == 176, "the marker of the quest objectives points to quest 176 (Wanted: Hogger), got " .. tostring(ns.TrackerQuest(1)))
 -- A marker is the icon of what its tracker points to, not a dot.
-expect(ns.TrackerIcon(1) == "QuestObjective" and questMarker.icon:IsShown() and not questMarker.dot:IsShown() and not questMarker.number:IsShown(), "the marker of a quest objective is the icon of an objective, got " .. tostring(ns.TrackerIcon(1)))
+expect(ns.TrackerIcon(1) == "Quest-In-Progress-Icon-yellow" and questMarker.icon:IsShown() and not questMarker.dot:IsShown() and not questMarker.number:IsShown(), "the marker of a quest objective is the icon of an objective, got " .. tostring(ns.TrackerIcon(1)))
 expect(ns.TrackerIcon(2) == "FlightMaster", "the marker of a flight master is its icon, got " .. tostring(ns.TrackerIcon(2)))
 -- With the option off the marker is the round dot with the number of the tracker.
 ns.SetCompass(1, "icon", false)
@@ -152,15 +152,15 @@ expect(ns.KindByKey.party.look == nil and ns.KindByKey.vendor.look ~= nil and ns
 -- A quest that is ready has the icon of a turn-in on the tracker for one quest.
 ns.SetCompass(1, "kind", "questTurnIns")
 T.advance(2)
-expect(ns.TrackerQuest(1) == 40 and ns.TrackerIcon(1) == "QuestTurnin", "the marker of a turn-in is the icon of a turn-in, got " .. tostring(ns.TrackerIcon(1)))
+expect(ns.TrackerQuest(1) == 40 and ns.TrackerIcon(1) == "UI-QuestPoi-QuestBangTurnIn", "the marker of a turn-in is the icon of a turn-in, got " .. tostring(ns.TrackerIcon(1)))
 -- The tracker for one quest has the icon of the state of its quest: ready, or not yet.
 ns.SetCompass(1, "kind", "quest")
 ns.SetCompass(1, "questID", 40)
 T.advance(2)
-expect(ns.TrackerIcon(1) == "QuestTurnin", "one quest that is ready has the icon of a turn-in, got " .. tostring(ns.TrackerIcon(1)))
+expect(ns.TrackerIcon(1) == "UI-QuestPoi-QuestBangTurnIn", "one quest that is ready has the icon of a turn-in, got " .. tostring(ns.TrackerIcon(1)))
 ns.SetCompass(1, "questID", 176)
 T.advance(2)
-expect(ns.TrackerIcon(1) == "QuestObjective", "one quest with something left to do has the icon of an objective, got " .. tostring(ns.TrackerIcon(1)))
+expect(ns.TrackerIcon(1) == "Quest-In-Progress-Icon-yellow", "one quest with something left to do has the icon of an objective, got " .. tostring(ns.TrackerIcon(1)))
 ns.SetCompass(1, "questID", 0)
 ns.SetCompass(1, "kind", "questObjectives")
 T.advance(2)
@@ -233,3 +233,17 @@ ns.SetCompass(3, "enabled", false)
 ns.SetCompass(4, "enabled", false)
 ns.SetCompass(3, "kind", kept[1])
 ns.SetCompass(4, "kind", kept[2])
+-- Where the game gives no direction, the bar stays, dimmed, and says why.
+expect(ns.BarReason() == nil, "with a direction the bar shows the heading, not a reason")
+local facing = GetPlayerFacing
+GetPlayerFacing = function() return nil end
+T.advance(1)
+expect(ns.BarReason() == "The game gives no direction here" and ForeverCompassBar:IsShown(), "without a direction the bar stays and says why, got " .. tostring(ns.BarReason()))
+local onTaxi = UnitOnTaxi
+UnitOnTaxi = function() return true end
+T.advance(1)
+expect(ns.BarReason() == "No direction on a flight", "on a flight the bar says so, got " .. tostring(ns.BarReason()))
+UnitOnTaxi = onTaxi
+GetPlayerFacing = facing
+T.advance(1)
+expect(ns.BarReason() == nil and ForeverCompassBar:GetAlpha() == 1, "with the direction back the bar shows the heading again")

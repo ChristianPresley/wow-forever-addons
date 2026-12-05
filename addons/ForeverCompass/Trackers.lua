@@ -52,8 +52,8 @@ local function readyToTurnIn(questID)
 end
 
 -- The icons of the game, as the map and the minimap show them.
-local OBJECTIVE = { atlas = "QuestObjective", texture = "Interface\\GossipFrame\\IncompleteQuestIcon" }
-local TURN_IN = { atlas = "QuestTurnin", texture = "Interface\\GossipFrame\\ActiveQuestIcon" }
+local OBJECTIVE = { atlas = "Quest-In-Progress-Icon-yellow", texture = "Interface\\GossipFrame\\IncompleteQuestIcon" }
+local TURN_IN = { atlas = "UI-QuestPoi-QuestBangTurnIn", texture = "Interface\\GossipFrame\\ActiveQuestIcon" }
 local GIVER = { atlas = "QuestNormal", texture = "Interface\\GossipFrame\\AvailableQuestIcon" }
 local RARE = { atlas = "VignetteKill", texture = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull" }
 local LOOKS = {

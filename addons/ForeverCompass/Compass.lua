@@ -22,7 +22,7 @@ local STEP = 15 -- degrees between the marks on the strip
 local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask" -- a filled circle
 local POINTS = { [0] = "N", [45] = "NE", [90] = "E", [135] = "SE", [180] = "S", [225] = "SW", [270] = "W", [315] = "NW" }
 
-local root, strip, headingText
+local root, strip, headingText, reasonText
 local marks, markers = {}, {}
 local barWidth = 600
 local inCombat = false
@@ -117,6 +117,10 @@ local function createBar()
 
   headingText = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
   headingText:SetPoint("BOTTOM", root, "TOP", 0, 2)
+
+  reasonText = strip:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+  reasonText:SetPoint("CENTER")
+  reasonText:Hide()
 
   for bearing = 0, 360 - STEP, STEP do
     local label = POINTS[bearing]
@@ -339,12 +343,47 @@ local function updateMarker(marker, elapsed, heading, half, scale, continent, no
   marker:Show()
 end
 
+-- Why the game gives no direction now.
+local function noFacingReason()
+  if UnitOnTaxi and UnitOnTaxi("player") then
+    return "No direction on a flight"
+  end
+  if IsInInstance and IsInInstance() then
+    return "No direction in an instance"
+  end
+  return "The game gives no direction here"
+end
+
+-- The line on the bar when the game gives no direction, or nil while it shows the heading.
+function ns.BarReason()
+  return reasonText and reasonText:IsShown() and reasonText:GetText() or nil
+end
+
 local function update(elapsed)
   local facing = GetPlayerFacing and GetPlayerFacing()
-  if not ns.GetOption("show") or (inCombat and ns.GetOption("hideInCombat")) or not ns.Usable(facing) then
+  if not ns.GetOption("show") or (inCombat and ns.GetOption("hideInCombat")) then
     root:Hide()
     return
   end
+  if not ns.Usable(facing) then
+    -- The game gives no direction here. The bar stays, dimmed, and says why: a bar that is
+    -- simply gone looks broken.
+    reasonText:SetText(noFacingReason())
+    reasonText:Show()
+    headingText:SetText("")
+    for _, mark in ipairs(marks) do
+      mark.region:Hide()
+    end
+    for _, marker in ipairs(markers) do
+      marker.status = "the game gives no direction here"
+      marker:Hide()
+    end
+    root:SetAlpha(0.5)
+    root:Show()
+    return
+  end
+  reasonText:Hide()
+  root:SetAlpha(1)
   -- The game gives the facing counterclockwise from north, in radians.
   local heading = (360 - math.deg(facing)) % 360
   local fov = ns.GetOption("fov")

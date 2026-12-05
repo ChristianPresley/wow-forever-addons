@@ -262,24 +262,26 @@ function ns.PlayerMap()
   return C_Map.GetBestMapForUnit("player")
 end
 
+-- The positions come from Position.lua, the copy that Forever Atlas and Forever Gather share.
+-- It counts map positions from 0 to 100; this addon keeps 0 to 1.
+
 -- Position of the player on a map, two numbers from 0 to 1, or nil where the game hides it.
 function ns.PlayerMapPosition(mapID)
   if not mapID then
     return nil
   end
-  local ok, position = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
-  if not ok or not position then
+  local x, y = ns.Position.PlayerOnMap(mapID)
+  if not x then
     return nil
   end
-  local x, y = position:GetXY()
-  if not ns.Usable(x) or not ns.Usable(y) then
-    return nil
-  end
-  return x, y
+  return x / 100, y / 100
 end
 
 -- World position of a unit: continent, north, west, in yards. Nil where the game hides it (instances).
 function ns.UnitWorld(unit)
+  if unit == "player" then
+    return ns.Position.Player()
+  end
   local ok, north, west, _, continent = pcall(UnitPosition, unit)
   if not ok or not ns.Usable(north) or not ns.Usable(west) then
     return nil
@@ -289,18 +291,10 @@ end
 
 -- World position of a point of a map (x and y from 0 to 1): continent, north, west. Nil if not known.
 function ns.WorldPosition(mapID, x, y)
-  if not (mapID and ns.Usable(x) and ns.Usable(y) and C_Map.GetWorldPosFromMapPos and CreateVector2D) then
+  if not (mapID and ns.Usable(x) and ns.Usable(y)) then
     return nil
   end
-  local ok, continent, position = pcall(C_Map.GetWorldPosFromMapPos, mapID, CreateVector2D(x, y))
-  if not ok or not ns.Usable(continent) or not position then
-    return nil
-  end
-  local north, west = position:GetXY()
-  if not ns.Usable(north) or not ns.Usable(west) then
-    return nil
-  end
-  return continent, north, west
+  return ns.Position.World(mapID, x * 100, y * 100)
 end
 
 ---------------------------------------------------------------------------------------------------
