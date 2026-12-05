@@ -211,7 +211,8 @@ local function setValue(row, source, mode, session)
     return
   end
   ns.SetValueColumn(row, not mode.noRate)
-  local total, rate = source.totalAmount, source.amountPerSecond
+  local total = source.totalAmount
+  local rate = ns.Rate(total, source.amountPerSecond, ns.segment)
   -- The share of the group total needs a calculation, so it comes when the numbers are readable.
   local suffix
   if ns.GetOption("showPercent") and ns.Usable(total) and ns.Usable(session.totalAmount) and session.totalAmount > 0 then
@@ -475,12 +476,17 @@ ns.OnLogin(function()
       end
       wasInInstance = inInstance
     elseif event == "PLAYER_REGEN_ENABLED" then
-      -- The game keeps the numbers of the fight a moment after it ends; the copy waits for that.
+      -- The game keeps the numbers of the fight a moment after it ends; the copy waits for that,
+      -- and then for values that are plain.
       C_Timer.After(2, function()
-        if pcall(ns.SaveFight) then
-          ns.Changed(nil)
-        end
+        ns.SaveFightWhenPlain(function(saved)
+          if saved then
+            ns.Changed(nil)
+          end
+        end)
       end)
+    elseif event == "PLAYER_REGEN_DISABLED" then
+      ns.StopSaving()
     elseif event == "DAMAGE_METER_RESET" then
       offset = 0
     end

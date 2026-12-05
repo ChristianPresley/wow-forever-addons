@@ -433,7 +433,7 @@ local function copySession(mode, segment)
       classFilename = plainText(source.classFilename),
       isLocalPlayer = source.isLocalPlayer == true,
       totalAmount = plainNumber(source.totalAmount),
-      amountPerSecond = plainNumber(source.amountPerSecond),
+      amountPerSecond = plainNumber(ns.Rate(source.totalAmount, source.amountPerSecond, segment)),
       deathTimeSeconds = plainNumber(source.deathTimeSeconds),
       sourceGUID = plainText(source.sourceGUID),
       sourceCreatureID = plainNumber(source.sourceCreatureID),
@@ -449,7 +449,7 @@ local function copySession(mode, segment)
         row.spells[#row.spells + 1] = {
           spellID = plainNumber(spell.spellID),
           totalAmount = plainNumber(spell.totalAmount),
-          amountPerSecond = plainNumber(spell.amountPerSecond),
+          amountPerSecond = plainNumber(ns.Rate(spell.totalAmount, spell.amountPerSecond, segment)),
         }
       end
     end
@@ -467,6 +467,16 @@ function ns.SaveFight()
   local probe = ns.GetSession(ns.ModeByKey.dps, segment)
   if not probe or #probe.combatSources == 0 then
     return false
+  end
+  -- A moment after a fight the game can still give secret values. A copy then would keep
+  -- nothing: the caller tries again (ns.SaveFightWhenPlain).
+  if not ns.Usable(probe.totalAmount) then
+    return false, "secret"
+  end
+  for _, source in ipairs(probe.combatSources) do
+    if not ns.Usable(source.totalAmount) or plainText(source.name) == nil then
+      return false, "secret"
+    end
   end
   local clock = ""
   local okDate, text = pcall(date, "%H:%M")
@@ -491,6 +501,52 @@ function ns.SaveFight()
     table.remove(list)
   end
   return true
+end
+
+-- Keeps the fight that has just ended, once its values are plain: a try every half second, for
+-- five seconds at most. A new fight stops the tries. done(saved) runs after the last try.
+local SAVE_INTERVAL, SAVE_TRIES = 0.5, 10
+local saveRun = 0
+
+function ns.StopSaving()
+  saveRun = saveRun + 1
+end
+
+function ns.SaveFightWhenPlain(done)
+  saveRun = saveRun + 1
+  local run, tries = saveRun, 0
+  local function try()
+    if run ~= saveRun then
+      return
+    end
+    tries = tries + 1
+    local ok, saved, why = pcall(ns.SaveFight)
+    if ok and not saved and why == "secret" and tries < SAVE_TRIES and C_Timer and C_Timer.After then
+      C_Timer.After(SAVE_INTERVAL, try)
+      return
+    end
+    if done then
+      done(ok and saved or false)
+    end
+  end
+  try()
+end
+
+-- The amount per second of a source or a spell. The game can leave it out; after a fight it is
+-- then the total over the duration of the fight. In a fight the numbers are secret and nothing
+-- is calculated: the rate stays as the game gives it.
+function ns.Rate(total, rate, segment)
+  if ns.Usable(rate) or ns.IsSecret(rate) then
+    return rate
+  end
+  if not ns.Usable(total) then
+    return rate
+  end
+  local duration = ns.Duration(segment)
+  if ns.Usable(duration) and duration > 0 then
+    return total / duration
+  end
+  return rate
 end
 
 -- The data of a saved fight for a mode, as ns.GetSession gives it.

@@ -27,7 +27,7 @@ local function update()
     own, rank = ns.OwnSource(session)
   end
   if own then
-    ns.SetNumber(frame.value, own.amountPerSecond)
+    ns.SetNumber(frame.value, ns.Rate(own.totalAmount, own.amountPerSecond, { type = 1 }))
     -- The place in the group, when there is a group.
     local count = #session.combatSources
     frame.rank:SetText(ns.GroupType() ~= "solo" and count > 1 and ("#" .. rank .. " of " .. count) or "")

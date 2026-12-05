@@ -167,12 +167,38 @@ expect(type(saved.modes.dps.combatSources[1].name) == "string", "the saved name 
 ns.SetSegment({ history = saved.id, name = saved.name })
 expect(ns.GetSession(ns.Mode(), ns.segment) ~= nil and ns.ReportLines() ~= nil, "a saved fight is shown and can be reported")
 ns.SetSegment({ type = 1 })
--- In a fight the numbers are secret: the saved fight keeps no secret value, and saves without error.
+-- While the numbers are secret nothing is saved: a copy would keep no number.
 T.world.secret = true
-expect(ns.SaveFight() == true, "in a fight a fight is saved without its secret values")
-local secretFight = ns.History()[1]
-expect(secretFight.modes.damage.combatSources[1].totalAmount == nil and secretFight.modes.damage.combatSources[1].name == "?", "a secret name becomes ? and a secret number is left out")
+local count = #ns.History()
+local ok, why = ns.SaveFight()
+expect(ok == false and why == "secret" and #ns.History() == count, "with secret values nothing is saved")
+-- The tries after a fight: values that stay secret save nothing, and the tries stop after 5 s.
+local result
+ns.SaveFightWhenPlain(function(saved) result = saved end)
+T.advance(6)
+expect(result == false and #ns.History() == count, "values that stay secret for 5 seconds save nothing")
+-- Values that become plain within the tries: the fight is saved then.
+result = nil
+ns.SaveFightWhenPlain(function(saved) result = saved end)
+T.advance(1)
 T.world.secret = false
+T.advance(1)
+expect(result == true and #ns.History() == count + 1, "a fight is saved once its values are plain")
+-- A new fight stops the tries.
+T.world.secret = true
+result = nil
+ns.SaveFightWhenPlain(function(saved) result = saved end)
+ns.StopSaving()
+T.world.secret = false
+T.advance(6)
+expect(result == nil and #ns.History() == count + 1, "a new fight stops the tries")
+
+-- The amount per second: the game can leave it out. After a fight it is the total over the
+-- duration (30 s here); in a fight it stays blank.
+expect(ns.Rate(3600, nil, { type = 1 }) == 120, "a missing rate is the total over the duration")
+expect(ns.Rate(3600, 90, { type = 1 }) == 90, "a rate from the game stays as it is")
+expect(ns.Rate(H.secret(3600), nil, { type = 1 }) == nil, "with a secret total the rate stays missing")
+expect(issecretvalue(ns.Rate(3600, H.secret(90), { type = 1 })), "a secret rate is shown as the game gives it")
 ns.SetOption("keepFights", false)
 expect(ns.SaveFight() == false, "with keeping fights off nothing is saved")
 ns.SetOption("keepFights", true)

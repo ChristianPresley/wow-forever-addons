@@ -38,7 +38,7 @@ local function fillRow(row, spell, source, mode)
   if mode.noRate then
     ns.SetNumber(row.value, spell.totalAmount, false, nil, suffix)
   else
-    ns.SetNumber(row.value, spell.totalAmount, true, spell.amountPerSecond, suffix)
+    ns.SetNumber(row.value, spell.totalAmount, true, ns.Rate(spell.totalAmount, spell.amountPerSecond, ns.segment), suffix)
   end
   row.spellID = spell.spellID
   row:Show()

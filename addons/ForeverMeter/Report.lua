@@ -37,7 +37,8 @@ function ns.ReportLines()
   local total = session.totalAmount
   for rank = 1, math.min(ns.GetOption("reportLines"), #session.combatSources) do
     local source = session.combatSources[rank]
-    local name, amount, rate = source.name, source.totalAmount, source.amountPerSecond
+    local name, amount = source.name, source.totalAmount
+    local rate = ns.Rate(amount, source.amountPerSecond, segment)
     if ns.IsSecret(name) or type(name) ~= "string" or not ns.Usable(amount) then
       return nil, "the numbers are hidden during a fight. Report after the fight."
     end
