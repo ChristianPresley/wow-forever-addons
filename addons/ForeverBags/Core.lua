@@ -104,6 +104,80 @@ function ns.ToggleJunk(itemID)
   return marked
 end
 
+-- Groups of the player's own, in ForeverBagsDB.groups: { { name, items = { [itemID] = true },
+-- words = { "text", ... } }, ... }. An item is in the first group that names it, or whose word is
+-- in its name. These groups come after the new items and before the groups of the addon.
+local function groups()
+  if type(ForeverBagsDB.groups) ~= "table" then
+    ForeverBagsDB.groups = {}
+  end
+  return ForeverBagsDB.groups
+end
+
+local function notify()
+  for _, fn in ipairs(listeners) do
+    pcall(fn, "groups")
+  end
+end
+
+local function groupNamed(name, make)
+  local wanted = name:lower()
+  for index, group in ipairs(groups()) do
+    if type(group.name) == "string" and group.name:lower() == wanted then
+      return group, index
+    end
+  end
+  if make then
+    local group = { name = name, items = {}, words = {} }
+    table.insert(groups(), group)
+    return group, #groups()
+  end
+end
+
+function ns.Groups()
+  return ForeverBagsDB and groups() or {}
+end
+
+-- Adds a rule to a group, and makes the group if it is new. `itemID` or `word`.
+function ns.AddToGroup(name, itemID, word)
+  local group = groupNamed(name, true)
+  group.items = type(group.items) == "table" and group.items or {}
+  group.words = type(group.words) == "table" and group.words or {}
+  if itemID then
+    group.items[itemID] = true
+  elseif word and word ~= "" then
+    table.insert(group.words, word:lower())
+  end
+  notify()
+  return group
+end
+
+-- Deletes a group. Returns true if there was one of that name.
+function ns.RemoveGroup(name)
+  local _, index = groupNamed(name, false)
+  if index then
+    table.remove(groups(), index)
+    notify()
+    return true
+  end
+  return false
+end
+
+-- The index of the first group of the player that takes the item, or nil.
+function ns.GroupOf(itemID, itemName)
+  local lower = type(itemName) == "string" and not (issecretvalue and issecretvalue(itemName)) and itemName:lower() or nil
+  for index, group in ipairs(ns.Groups()) do
+    if type(group.items) == "table" and group.items[itemID] then
+      return index
+    end
+    for _, word in ipairs(lower and type(group.words) == "table" and group.words or {}) do
+      if lower:find(word, 1, true) then
+        return index
+      end
+    end
+  end
+end
+
 function ns.Money(copper)
   return GetMoneyString(copper, true)
 end

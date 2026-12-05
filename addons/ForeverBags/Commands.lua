@@ -13,7 +13,9 @@ local function help()
   print("  /fbags sort - sort the items in your bags")
   print("  /fbags junk [item link] - mark the item as junk, or take the mark away")
   print("  /fbags sell - at a vendor, sell the grey items and the items marked as junk")
-  print("  /fbags ilvl - the item level on weapons and armor, on or off")
+  print("  /fbags group Name [item link or word] - put the item, or each item with the word in its name, in your own group")
+  print("  /fbags ungroup Name - delete your group;  /fbags groups - list your groups")
+  print("  /fbags ilvl -the item level on weapons and armor, on or off")
   print("  /fbags view - change between items by category and items in the order of the bags")
   print("  /fbags columns 10, /fbags size 100, /fbags opacity 90 - the look of the bag window")
   print("  /fbags blizzard - use the bag window of the game again, or this one")
@@ -98,6 +100,29 @@ SlashCmdList["FOREVERBAGS"] = function(input)
     local sold, copper = ns.SellJunk()
     ns.Print(sold > 0 and ("sold " .. sold .. (sold == 1 and " item" or " items") .. " for " .. ns.Money(copper) .. ".")
       or "no junk sold. Talk to a vendor first.")
+  elseif command == "group" then
+    -- The name is the first word, or the text before an item link.
+    local name, what = rest:match("^(%S+)%s*(.-)$")
+    if not name or what == "" then
+      ns.Print("type /fbags group Name and an item link, or /fbags group Name and a word of the item names.")
+    else
+      local itemID = tonumber(what:match("item:(%d+)"))
+      ns.AddToGroup(name, itemID, not itemID and what or nil)
+      ns.Print("your group " .. name .. " takes " .. (itemID and (what:match("%[.-%]") or ("item " .. itemID)) or ("each item with \"" .. what .. "\" in its name")) .. ".")
+    end
+  elseif command == "ungroup" then
+    ns.Print(ns.RemoveGroup(rest) and ("your group " .. rest .. " is deleted.") or "you have no group of that name. /fbags groups lists them.")
+  elseif command == "groups" then
+    local list = ns.Groups()
+    ns.Print(#list == 0 and "you have no groups of your own. /fbags group Name [item link or word] makes one." or "your groups:")
+    for _, group in ipairs(list) do
+      local items = 0
+      for _ in pairs(type(group.items) == "table" and group.items or {}) do
+        items = items + 1
+      end
+      local words = type(group.words) == "table" and table.concat(group.words, ", ") or ""
+      print("  " .. tostring(group.name) .. ": " .. items .. (items == 1 and " item" or " items") .. (words ~= "" and (", words: " .. words) or ""))
+    end
   elseif command == "ilvl" then
     toggle("itemLevel", "the item level on weapons and armor is")
   elseif command == "view" then

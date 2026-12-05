@@ -218,6 +218,10 @@ local function categoryOf(info, bag, slot)
   if okNew and new == true then
     return "new"
   end
+  local group = ns.GroupOf(info.itemID, info.itemName)
+  if group then
+    return "group:" .. group
+  end
   local okQuest, quest = pcall(C_Container.GetContainerItemQuestInfo, bag, slot)
   if okQuest and type(quest) == "table" and (quest.isQuestItem or quest.questID) then
     return "quest"
@@ -282,6 +286,11 @@ local function layout()
     readSets()
     for _, category in ipairs(CATEGORIES) do
       sections[#sections + 1] = { key = category.key, name = category.name, slots = {} }
+      if category.key == "new" then
+        for index, group in ipairs(ns.Groups()) do
+          sections[#sections + 1] = { key = "group:" .. index, name = tostring(group.name), slots = {} }
+        end
+      end
       if category.key == "equipment" then
         for _, id in ipairs(setOrder) do
           sections[#sections + 1] = { key = "set:" .. id, name = setNames[id], slots = {} }
