@@ -338,6 +338,55 @@ fn service_in_only_root_works_in_that_folder_and_nowhere_else() {
     assert_eq!(again.installs[0].install.version.as_deref(), Some("1.60.1.70938"));
 }
 
+#[test]
+fn error_report_lists_forever_trace_errors_without_names() {
+    let tmp = TempDir::new().unwrap();
+    let (root, _) = make_wow(tmp.path(), "wow", false);
+    let mut service = Service::in_only_root(&root, String::new()).unwrap();
+    let id = service.scan().installs[0].install.id.clone();
+    assert!(service.error_report(&id, "9.9.9").unwrap_err().message.contains("No Forever Trace file"));
+
+    let saved = root.join("_forever_").join("WTF").join("Account").join("SECRETACCT").join("SavedVariables");
+    fs::create_dir_all(&saved).unwrap();
+    let game = root.display().to_string().replace('\\', "\\\\");
+    fs::write(
+        saved.join("ForeverTrace.lua"),
+        format!(
+            r#"
+ForeverTraceDB = {{
+["version"] = 1,
+["sessions"] = {{
+{{ ["at"] = "2026-12-01 10:00:00", ["how"] = "login", ["build"] = "1.60.1", ["character"] = "Thrall-Area52",
+   ["versions"] = {{ ["ForeverBags"] = "0.3.1", }}, ["others"] = {{ "Questie", }}, ["hook"] = true, }}, -- [1]
+}},
+["errors"] = {{
+{{ ["id"] = 1, ["kind"] = "error", ["message"] = "Interface/AddOns/ForeverBags/Bags.lua:10: old", ["count"] = 1,
+   ["addon"] = "ForeverBags", ["ours"] = true, ["first"] = {{ ["t"] = 100, ["at"] = "2026-12-01 10:01:00", }}, ["last"] = {{ ["t"] = 100, ["at"] = "2026-12-01 10:01:00", }}, }},
+{{ ["id"] = 2, ["kind"] = "error", ["message"] = "thrall in WTF\\Account\\secretacct failed at {game}\\_forever_", ["count"] = 3,
+   ["stack"] = "[string \"@Interface/AddOns/ForeverBags/Bags.lua\"]:20: in function <x>", ["locals"] = "name = \"Jaina\"",
+   ["addon"] = "ForeverBags", ["version"] = "0.3.1", ["ours"] = true,
+   ["first"] = {{ ["t"] = 150, ["at"] = "2026-12-01 10:02:00", }}, ["last"] = {{ ["t"] = 200, ["at"] = "2026-12-01 10:05:00", ["zone"] = "Elwynn Forest", }}, }},
+{{ ["id"] = 3, ["kind"] = "error", ["message"] = "Forever Trace test error", ["count"] = 1, ["test"] = true, }},
+}},
+}}
+"#
+        ),
+    )
+    .unwrap();
+
+    let report = service.error_report(&id, "9.9.9").unwrap();
+    assert_eq!((report.accounts, report.errors), (1, 2));
+    let text = &report.text;
+    assert!(text.contains("Forever Addon Manager 9.9.9"));
+    assert!(text.contains("Forever addons: ForeverBags 0.3.1."));
+    assert!(text.contains("<character> in WTF\\Account\\<account> failed at <folder>\\_forever_"), "{text}");
+    assert!(text.find("#2 error").unwrap() < text.find("#1 error").unwrap(), "the newest first");
+    assert!(text.contains("3 times. First 2026-12-01 10:02:00, last 2026-12-01 10:05:00 in Elwynn Forest."));
+    for hidden in ["SECRETACCT", "secretacct", "Thrall", "thrall", "Jaina", "test error", &root.display().to_string()] {
+        assert!(!text.contains(hidden), "{hidden} is in the report");
+    }
+}
+
 /// Puts version `version` of the Demo addon in the marketplace at `source`.
 fn publish_demo(source: &str, version: &str) {
     let dir = Path::new(source).parent().unwrap();

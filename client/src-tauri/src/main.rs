@@ -10,6 +10,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use wfam_core::marketplace::{Index, MarketAddon, DEFAULT_SOURCE};
+use wfam_core::report::ErrorReport;
 use wfam_core::service::{only_root_from_env, ScanResult, Service, UpdateReport};
 
 /// What the window receives when a command fails.
@@ -111,6 +112,34 @@ fn open_addons_folder(service: Shared<'_>, install_id: String) -> CommandResult<
     Ok(open_in_file_manager(&folder)?)
 }
 
+/// The Forever Trace error report of an install, as Markdown, for the window to show and copy.
+#[tauri::command(async)]
+fn error_report(app: AppHandle, service: Shared<'_>, install_id: String) -> CommandResult<ErrorReport> {
+    let version = app.package_info().version.to_string();
+    Ok(lock(&service).error_report(&install_id, &version)?)
+}
+
+#[derive(Serialize)]
+struct SaveResult {
+    saved: Option<String>,
+}
+
+/// Asks where to save the report text, and writes it there.
+#[tauri::command(async)]
+fn save_error_report(app: AppHandle, text: String) -> CommandResult<SaveResult> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Save the error report")
+        .set_file_name("forever-error-report.md")
+        .add_filter("Markdown", &["md"])
+        .blocking_save_file();
+    let Some(picked) = picked else { return Ok(SaveResult { saved: None }) };
+    let path = picked.into_path().map_err(|error| CommandError { code: None, message: error.to_string() })?;
+    std::fs::write(&path, text)?;
+    Ok(SaveResult { saved: Some(path.display().to_string()) })
+}
+
 /// The marketplace to use when the user chose none. A debug build that runs from the
 /// repository prefers a locally built marketplace: run "cargo dev marketplace".
 fn default_source() -> String {
@@ -141,7 +170,7 @@ fn main() {
             app.manage(Mutex::new(service));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![scan, marketplace, install, uninstall, add_install, set_source, open_addons_folder, update_all, set_auto_update])
+        .invoke_handler(tauri::generate_handler![scan, marketplace, install, uninstall, add_install, set_source, open_addons_folder, update_all, set_auto_update, error_report, save_error_report])
         .run(tauri::generate_context!())
         .expect("the Forever Addon Manager could not start");
 }

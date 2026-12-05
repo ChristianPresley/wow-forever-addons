@@ -238,6 +238,27 @@ input {
   gap: 16px;
   padding: 18px 24px 12px;
 }
+.header-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.confirm.report {
+  width: min(760px, calc(100vw - 48px));
+}
+.report textarea {
+  display: block;
+  width: 100%;
+  height: min(420px, calc(100vh - 260px));
+  margin-top: 12px;
+  padding: 8px 10px;
+  font: 12px/1.45 Consolas, 'Cascadia Mono', monospace;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  resize: none;
+}
 h1 {
   margin: 0;
   font-size: 20px;

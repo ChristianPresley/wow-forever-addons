@@ -7,6 +7,8 @@ pub mod addons;
 pub mod detect;
 pub mod error;
 pub mod marketplace;
+pub mod report;
+pub mod savedvars;
 pub mod service;
 pub mod toc;
 pub mod version;

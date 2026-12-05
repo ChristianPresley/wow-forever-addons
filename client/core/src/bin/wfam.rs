@@ -23,6 +23,7 @@ Commands:
   uninstall <id>    remove an addon
   link <folder>     link each addon in <folder> into the install (for development)
   unlink <folder>   remove those links
+  report [<file>]   write the errors that Forever Trace saved, with names taken out, to <file> or the screen
 
 Options:
   --install <folder>   use this World of Warcraft folder
@@ -211,6 +212,17 @@ fn run() -> Result<bool> {
         (Some(command @ ("link" | "unlink")), Some(folder)) => {
             let state = pick_install(&mut service, wanted)?;
             link_addons(&state.install, Path::new(folder), command == "unlink")?;
+        }
+        (Some("report"), file) => {
+            let state = pick_install(&mut service, wanted)?;
+            let report = service.error_report(&state.install.id, env!("CARGO_PKG_VERSION"))?;
+            match file {
+                Some(file) => {
+                    fs::write(file, &report.text)?;
+                    println!("Wrote {} errors of {} account(s) to {file}", report.errors, report.accounts);
+                }
+                None => print!("{}", report.text),
+            }
         }
         (None, _) => println!("{USAGE}"),
         _ => {

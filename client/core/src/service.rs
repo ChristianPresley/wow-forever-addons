@@ -10,6 +10,7 @@ use crate::addons::{install_addon, list_installed, uninstall_addon, InstalledAdd
 use crate::detect::{detect_installs, inspect_root, DetectOptions, Install};
 use crate::error::{Error, Result};
 use crate::marketplace::{download_package, load_index, Index, MarketAddon};
+use crate::report::{build_report, ErrorReport};
 use crate::version::compare_versions;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -260,6 +261,11 @@ impl Service {
         let zip = download_package(self.source(), &addon)?;
         install_addon(&addons_dir, &addon, &zip, allow_unmanaged)?;
         Ok(addon)
+    }
+
+    /// The report of the errors that Forever Trace saved in an install.
+    pub fn error_report(&self, install_id: &str, manager_version: &str) -> Result<ErrorReport> {
+        build_report(self.find_install(install_id)?, manager_version)
     }
 
     /// Removes addon folders from an install.

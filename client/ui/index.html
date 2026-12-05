@@ -52,7 +52,10 @@
           <h1 id="install-title">No install selected</h1>
           <div class="path" id="install-path"></div>
         </div>
-        <button class="ghost" id="open-folder" hidden>Open AddOns folder</button>
+        <div class="header-actions">
+          <button class="ghost" id="error-report" hidden>Error report</button>
+          <button class="ghost" id="open-folder" hidden>Open AddOns folder</button>
+        </div>
       </header>
 
       <nav class="tabs">
@@ -72,6 +75,17 @@
       <div class="confirm-actions">
         <button class="ghost" id="confirm-no">Cancel</button>
         <button id="confirm-yes"></button>
+      </div>
+    </dialog>
+
+    <dialog class="confirm report" id="report">
+      <h2>Error report</h2>
+      <p id="report-text">The errors that Forever Trace saved. Account names, character names and the folders of this computer are taken out. Copy it or save it, and send it to the addon author.</p>
+      <textarea id="report-body" readonly spellcheck="false"></textarea>
+      <div class="confirm-actions">
+        <button class="ghost" id="report-close">Close</button>
+        <button class="ghost" id="report-save">Save…</button>
+        <button id="report-copy">Copy</button>
       </div>
     </dialog>
 

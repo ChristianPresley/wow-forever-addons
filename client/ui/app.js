@@ -13,6 +13,8 @@ const api = {
   openAddonsFolder: (installId) => invoke('open_addons_folder', { installId }),
   updateAll: () => invoke('update_all'),
   setAutoUpdate: (enabled) => invoke('set_auto_update', { enabled }),
+  errorReport: (installId) => invoke('error_report', { installId }),
+  saveErrorReport: (text) => invoke('save_error_report', { text }),
 };
 
 // With "Update automatically" on, the manager looks for updates when it starts and then at this interval.
@@ -326,6 +328,7 @@ function renderMain() {
   $('install-title').textContent = install ? `WoW: Forever${install.version ? ` ${install.version}` : ''}` : 'No install selected';
   $('install-path').textContent = install ? install.addonsDir : '';
   $('open-folder').hidden = !install;
+  $('error-report').hidden = !install;
   $('installed-count').textContent = install ? `(${install.addons.length})` : '';
   for (const tab of document.querySelectorAll('.tab')) tab.setAttribute('aria-selected', String(tab.dataset.tab === state.tab));
 
@@ -400,6 +403,48 @@ $('open-folder').addEventListener('click', () => {
 });
 
 $('update-all').addEventListener('click', updateAll);
+
+// ---- Error report ----
+
+$('error-report').addEventListener('click', async () => {
+  const install = selectedInstall();
+  if (!install) return;
+  try {
+    const report = await call(api.errorReport(install.id));
+    $('report-body').value = report.text;
+    $('report').showModal();
+    $('report-copy').focus();
+  } catch (error) {
+    notify(error.message, 'error');
+  }
+});
+
+$('report-close').addEventListener('click', () => $('report').close());
+
+$('report-copy').addEventListener('click', async () => {
+  const body = $('report-body');
+  try {
+    await navigator.clipboard.writeText(body.value);
+  } catch {
+    body.select();
+    document.execCommand('copy');
+  }
+  $('report-copy').textContent = 'Copied';
+  setTimeout(() => ($('report-copy').textContent = 'Copy'), 1500);
+});
+
+$('report-save').addEventListener('click', async () => {
+  try {
+    const result = await call(api.saveErrorReport($('report-body').value));
+    if (result.saved) {
+      $('report').close();
+      notify(`The error report was saved to ${result.saved}.`, 'success');
+    }
+  } catch (error) {
+    $('report').close();
+    notify(error.message, 'error');
+  }
+});
 
 $('change-source').addEventListener('click', () => {
   const form = $('source-form');

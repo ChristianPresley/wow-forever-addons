@@ -89,6 +89,7 @@ The manager finds installs from the Battle.net product database, the registry, a
 - An addon that you installed by hand is not changed unless you confirm it.
 - A development link (see below) is never changed.
 - Each package is checked against the SHA-256 in the marketplace index before it is installed.
+- **Error report** reads the errors that Forever Trace saved (`WTF/Account/<account>/SavedVariables/ForeverTrace.lua`; the game writes it on `/reload` and on logout) and shows them as Markdown to copy or save. Account names, character names and the folders of the computer are replaced, and the local values, events and markers that Forever Trace also keeps are left out. On the command line: `cargo wfam report [<file>]`.
 
 To try the manager without the real game folder, set the `WFAM_ROOT` environment variable to a folder, for example a temporary one. The manager then works in that folder and searches nowhere else: not the Battle.net product database, the registry, the drives, or the folders that you added. If the folder holds no Forever install, the manager makes an empty one in it (`_forever_/Interface/AddOns`). It keeps the settings of that run in `wfam-settings.json` in the same folder, and **Add folder…** is refused. The command line reads the same variable, and so do `cargo link-addons` and `cargo unlink-addons`.
 
