@@ -4,7 +4,8 @@
 -- Use: copy this folder to Interface/AddOns, log in, type /foreverprobe. Each line is one
 -- case with what the game answered. The same lines are saved in ForeverProbeDB.lines
 -- (WTF/Account/<account>/SavedVariables/ForeverProbe.lua after /reload or logout).
--- Then target an enemy NPC and attack it: two seconds into the fight the probe runs the cases
+-- Target an enemy NPC before /foreverprobe for the cases of a target out of a fight, and
+-- one that casts for UnitCastingInfo. Then attack it: two seconds into the fight the probe runs the cases
 -- about secret values once more by itself and saves them in ForeverProbeDB.fight.
 -- docs/addon-development.md, "Where the sources say nothing", says how the answers are used:
 -- tools/ingame-probe/answers.txt has them, and a test compares the stand-in with them.
@@ -127,6 +128,26 @@ local function secretCases(into)
   withSecret("string.format('%d') of a secret number", function(health) return secrecy(string.format("%d", health)) end)
   withSecret("a secret number .. ''", function(health) return secrecy(health .. "") end)
   withSecret("AbbreviateNumbers of a secret number", function(health) return secrecy(AbbreviateNumbers(health)) end)
+  -- The debug tools of the game with a secret value: can an addon's error handler or a trace
+  -- show one?
+  withSecret("print of a secret number", function(health)
+    print("|cff66ccffForever Probe|r print of a secret number:", health)
+    return "printed"
+  end)
+  withSecret("select('#', a secret number) and string.len of a secret text", function(health)
+    return select("#", health), secrecy(string.len(tostring(health)))
+  end)
+  withSecret("error() with a secret number as the message", function(health)
+    local ok, message = pcall(error, health)
+    return ok, secrecy(message)
+  end)
+  withSecret("a secret number in debugstack() of a function that has it as a local", function(health)
+    local function inner(value)
+      return debugstack(1, 1, 0)
+    end
+    local stack = inner(health)
+    return secrecy(stack), type(stack)
+  end)
   ask("if with a secret boolean", function()
     local inRange = UnitInRange("player")
     if not issecretvalue(inRange) then
@@ -464,6 +485,49 @@ local function run()
       end
     end
     return #found > 0 and table.concat(found, "; ") or "no weapon in the bags"
+  end)
+  -- Tracing: the CVar that writes Logs/taint.log, and the profiler calls (no source says
+  -- what they give to an addon).
+  case("The CVar taintLog: its default, its value now", function()
+    return C_CVar.GetCVarDefault("taintLog"), C_CVar.GetCVar("taintLog")
+  end)
+  case("C_AddOnProfiler.IsEnabled(), GetTicksPerSecond()", function()
+    return C_AddOnProfiler.IsEnabled(), C_AddOnProfiler.GetTicksPerSecond()
+  end)
+  case("C_AddOnProfiler.GetAddOnMetric('ForeverProbe', 1), GetOverallMetric(1)", function()
+    return C_AddOnProfiler.GetAddOnMetric("ForeverProbe", 1), C_AddOnProfiler.GetOverallMetric(1)
+  end)
+  case("C_AddOnProfiler.MeasureCall(a function that returns 7): the table's fields, then the results", function()
+    local results = { C_AddOnProfiler.MeasureCall(function() return 7 end) }
+    local fields = {}
+    if type(results[1]) == "table" then
+      for key, value in pairs(results[1]) do
+        fields[#fields + 1] = tostring(key) .. "=" .. type(value)
+      end
+      table.sort(fields)
+    end
+    return table.concat(fields, " "), select(2, unpack(results))
+  end)
+  case("debugprofilestop() twice: both numbers, and is the second larger", function()
+    local first, second = debugprofilestop(), debugprofilestop()
+    return type(first), second >= first
+  end)
+  case("GetAddOnCPUUsage('ForeverProbe') and the CVar scriptProfile", function()
+    return GetAddOnCPUUsage("ForeverProbe"), C_CVar.GetCVar("scriptProfile")
+  end)
+  -- The colours of the quest tracker (Blizzard_ObjectiveTrackerShared.lua takes them from colours
+  -- of the client by name, which no file holds). Needs the tracker's addon to be loaded.
+  case("OBJECTIVE_TRACKER_COLOR: Header, HeaderHighlight, Normal, NormalHighlight, Complete (r g b)", function()
+    local colors = OBJECTIVE_TRACKER_COLOR
+    if not colors then
+      return "not loaded"
+    end
+    local parts = {}
+    for _, name in ipairs({ "Header", "HeaderHighlight", "Normal", "NormalHighlight", "Complete" }) do
+      local c = colors[name]
+      parts[#parts + 1] = c and string.format("%.3f %.3f %.3f", c.r, c.g, c.b) or "none"
+    end
+    return unpack(parts)
   end)
   host:Hide()
   secretCases(lines)
