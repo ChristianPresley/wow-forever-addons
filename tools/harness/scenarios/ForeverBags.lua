@@ -47,22 +47,13 @@ T.advance(1)
 expect(me.mailSeen ~= nil and type(me.mail) == "table" and next(me.mail) == nil, "the open mailbox is read: the invoice of the stand-in has no items")
 T.fire("MAIL_CLOSED")
 T.advance(1)
--- A mail with 4 Linen Cloth attached: this scenario gives the one mail of the stand-in an item
--- for a moment (the shared stand-in has none), and puts the game's functions back after.
-local header, inboxItem = GetInboxHeaderInfo, GetInboxItem
-GetInboxHeaderInfo = function(index)
-  return nil, nil, "Alt", "Cloth", 0, 0, 29.5, 1, false
-end
-GetInboxItem = function(index, attachment)
-  if index == 1 and attachment == 1 then
-    return "Linen Cloth", 2589, 132889, 4, 1, true, false
-  end
-end
+-- A mail with 4 Linen Cloth attached (the switch of the stand-in).
+T.world.mailAttachment = true
 T.fire("MAIL_SHOW")
 T.advance(1)
 T.fire("MAIL_CLOSED")
 T.advance(1)
-GetInboxHeaderInfo, GetInboxItem = header, inboxItem
+T.world.mailAttachment = nil
 expect(me.mail[2589] == 4, "the 4 Linen Cloth attached to a mail are counted, got " .. tostring(me.mail[2589]))
 me.mail = {}
 -- Auctions: the answer of the auction house about the auctions of this character is read.
