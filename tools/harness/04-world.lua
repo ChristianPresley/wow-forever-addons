@@ -259,9 +259,22 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Maps
 
-set("C_Map", "GetBestMapForUnit", function() return H.world.zone and 52 or 37 end)
+-- H.world.instance: the player is in a dungeon, The Deadmines (291), a map with no parent map
+-- (parentMapID 0) and no place in the world (GetWorldPosFromMapPos gives nothing for it).
+-- H.world.noMap: the player is where the game has no map at all (GetBestMapForUnit gives nil).
+H.instanceMap = 291
+set("C_Map", "GetBestMapForUnit", function()
+  if H.world.noMap then
+    return nil
+  elseif H.world.instance then
+    return H.instanceMap
+  end
+  return H.world.zone and 52 or 37
+end)
 set("C_Map", "GetMapInfo", function(mapID)
-  if mapID == 37 then
+  if mapID == H.instanceMap then
+    return { mapID = H.instanceMap, name = "The Deadmines", mapType = Enum.UIMapType.Dungeon, parentMapID = 0, flags = 0 }
+  elseif mapID == 37 then
     return { mapID = 37, name = "Elwynn Forest", mapType = Enum.UIMapType.Zone, parentMapID = 13, flags = 0 }
   elseif mapID == 52 then
     return { mapID = 52, name = "Westfall", mapType = Enum.UIMapType.Zone, parentMapID = 13, flags = 0 }
@@ -354,7 +367,14 @@ set("C_Map", "GetMapLinksForMap", function(mapID)
   end
   return { { areaPoiID = 105, atlasName = "poi-door", linkedUiMapID = 52, name = "Westfall", position = CreateVector2D(0.05, 0.7) } }
 end)
-set("C_Map", "GetWorldPosFromMapPos", function(_, position) return 0, CreateVector2D(position.x * 1000, position.y * 1000) end)
+set("C_Map", "GetWorldPosFromMapPos", function(mapID, position)
+  -- MapDocumentation.lua: MayReturnNothing.
+  if mapID == H.instanceMap or not C_Map.GetMapInfo(mapID) then
+    return
+  end
+  return 0, CreateVector2D(position.x * 1000, position.y * 1000)
+end)
+
 set("C_Map", "GetUserWaypoint", function() return { uiMapID = 37, position = CreateVector2D(0.6, 0.6) } end)
 -- The art of a map: layers of image tiles. The first layer is the whole map as one picture; a
 -- second one is a finer picture for a closer look, which the map of the game fades to as the
@@ -1334,6 +1354,9 @@ end, MAIL_FRAME)
 -- The stand-in notes each call; the mail stays.
 setGlobal("TakeInboxMoney", function(index) did("take inbox money", index) end, MAIL_FRAME)
 setGlobal("AutoLootMailItem", function(index) did("loot mail", index) end, MAIL_FRAME)
+-- An attachment of a mail: name, itemID, texture, count, quality, canUse, isCurrency (MailFrame.lua
+-- reads them so). The one mail of the stand-in, an invoice, has none.
+setGlobal("GetInboxItem", function() return nil end, MAIL_FRAME)
 -- The loot window: H.world.loot is the list of its items, each { name, quest, questID }. The
 -- window is empty until a scenario sets it. LootFrame.lua:227-228 calls GetNumLootItems and
 -- GetLootSlotInfo(slot) and takes ten results from the second: texture, item, quantity,
