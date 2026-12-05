@@ -95,6 +95,7 @@ local function store(id, position, interrupted)
   end
   local stored = #order
   ForeverAuctionsDB.scan.finished = time()
+  pcall(ns.PruneStalePrices)
   local text
   if interrupted then
     text = string.format("full scan stopped because the auction house closed: %d of %d listings read, %d items seen, %d prices stored. Prices of this scan can be higher than the real lowest price.",

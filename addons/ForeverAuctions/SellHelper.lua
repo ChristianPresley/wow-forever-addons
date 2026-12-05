@@ -15,6 +15,14 @@ local function copperAllowed()
   return not ok or result ~= false
 end
 
+-- A price the auction house takes: down to whole silver where it refuses copper, at least 1 silver there.
+function ns.PostablePrice(price)
+  if copperAllowed() then
+    return math.max(1, price)
+  end
+  return math.max(SILVER, math.floor(price / SILVER) * SILVER)
+end
+
 -- The price to post at for a lowest price, and whether it was rounded to whole silver.
 function ns.UndercutPrice(low)
   local price = low - ns.GetOption("undercut")

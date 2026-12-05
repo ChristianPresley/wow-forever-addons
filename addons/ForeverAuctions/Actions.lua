@@ -8,6 +8,7 @@ local _, ns = ...
 
 local DURATION = 2 -- 24 hours (1: 12 hours, 3: 48 hours)
 local PURCHASE_TIMEOUT = 15
+local SEARCH_TIMEOUT = 10 -- seconds before the post queue gives up waiting for a search
 local POST_FLOOR = 0.5 -- the post queue refuses a price below half of the stored average
 local WIDTH, HEIGHT = 214, 246
 
@@ -231,7 +232,8 @@ local function priceFound()
   end
   local low = lowestOther(entry)
   local stored, average = ns.Lookup(entry.itemID)
-  local price = low and ns.UndercutPrice(low) or (stored and stored.price)
+  -- Without listings the stored price is posted as it is, rounded like an undercut where copper is refused.
+  local price = low and ns.UndercutPrice(low) or (stored and ns.PostablePrice(stored.price))
   if not price then
     ns.Print(itemName(entry.itemID) .. ": no price known. Skipped.")
     nextInQueue()
@@ -266,6 +268,15 @@ function ns.PostClick()
       post.itemKey = C_AuctionHouse.GetItemKeyFromItem(location)
       C_AuctionHouse.SendSearchQuery(post.itemKey, {}, true)
     end
+    -- The server drops a search it gets too soon after another, without an answer.
+    local searched = entry
+    C_Timer.After(SEARCH_TIMEOUT, function()
+      if post.state == "searching" and current() == searched then
+        post.state = "idle"
+        ns.Print(itemName(searched.itemID) .. ": the auction house did not answer the search. Click \"Search the price\" again.")
+        refresh()
+      end
+    end)
     refresh()
   elseif post.state == "ready" then
     local needsConfirm

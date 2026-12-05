@@ -257,6 +257,28 @@ function ns.Record(itemID, price)
   end
 end
 
+local STALE_DAYS = 90
+
+-- Deletes the prices of items not seen for STALE_DAYS days, in every realm, so the saved prices do
+-- not grow without end. An item with a price alert keeps its price. Returns the number deleted.
+function ns.PruneStalePrices(now)
+  local oldest = (now or time()) - STALE_DAYS * DAY
+  local removed = 0
+  for _, realm in pairs(ForeverAuctionsDB and ForeverAuctionsDB.realms or {}) do
+    if type(realm) == "table" and type(realm.prices) == "table" then
+      local watch = type(realm.watch) == "table" and realm.watch or {}
+      for itemID, entry in pairs(realm.prices) do
+        local seen = type(entry) == "table" and entry.seen
+        if (type(seen) ~= "number" or seen < oldest) and not watch[itemID] then
+          realm.prices[itemID] = nil
+          removed = removed + 1
+        end
+      end
+    end
+  end
+  return removed
+end
+
 -- Low, high, average and number of the stored daily lows of an entry. Without daily lows all three are the latest price.
 function ns.DayStats(entry)
   local low, high, sum, count = nil, nil, 0, 0
@@ -341,6 +363,7 @@ loader:SetScript("OnEvent", function(self, _, name)
   if type(db.scan) ~= "table" then
     db.scan = {}
   end
+  pcall(ns.PruneStalePrices)
   for _, callback in ipairs(readyCallbacks) do
     callback()
   end

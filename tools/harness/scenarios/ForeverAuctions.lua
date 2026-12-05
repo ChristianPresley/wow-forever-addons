@@ -264,6 +264,28 @@ T.fire("AUCTION_HOUSE_AUCTION_CREATED", 7)
 expect(select(2, ns.PostQueue()) == 2, "after the post the queue goes to the next item")
 ns.PostSkip()
 expect(select(2, ns.PostQueue()) == 3, "Skip leaves an item")
+-- A search that the server drops: after 10 seconds the queue says so and offers the search again.
+ns.BuildPostQueue()
+local searchesBefore = called("search")
+ns.PostClick()
+expect(called("search") == searchesBefore + 1 and select(3, ns.PostQueue()) == "searching", "the queue waits for the answer of its search")
+T.advance(11)
+expect(select(3, ns.PostQueue()) == "idle" and T.printed("did not answer the search"), "an unanswered search is reported and can be sent again")
+-- Where the auction house refuses copper, a posted price is whole silver.
+local supportsCopper = C_AuctionHouse.SupportsCopperValues
+C_AuctionHouse.SupportsCopperValues = function() return false end
+expect(ns.PostablePrice(14567) == 14500 and ns.PostablePrice(50) == 100, "without copper a price is rounded down to whole silver, at least 1 silver")
+C_AuctionHouse.SupportsCopperValues = supportsCopper
+expect(ns.PostablePrice(14567) == 14567, "with copper a price stays as it is")
+
+-- Prices of items not seen for 90 days are deleted, unless the item has a price alert.
+ns.Prices()[12345] = { price = 10, seen = time() - 91 * 86400, days = {} }
+ns.Prices()[12346] = { price = 10, seen = time() - 91 * 86400, days = {} }
+ns.WatchList()[12346] = 5
+expect(ns.PruneStalePrices() == 1 and ns.Prices()[12345] == nil and ns.Prices()[12346] ~= nil and ns.Lookup(2589) ~= nil,
+  "the stale price goes, the watched one and the recent ones stay")
+ns.WatchList()[12346] = nil
+ns.Prices()[12346] = nil
 
 -- Open auction mail: the ledger reads the invoice, then the gold is taken.
 MailFrame:Show()
