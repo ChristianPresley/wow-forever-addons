@@ -2,13 +2,20 @@ name: API drift
 
 # Blizzard publishes the API documentation of the game client with each patch. This job builds
 # the API snapshot from the newest files and compares it with the one in the repository. It
-# fails when they differ: the game changed, and the snapshot, the stand-in and the addons need
-# a look. The log lists each name that was added, removed or changed.
+# fails when the API snapshot differs: the game's functions changed, and the snapshot, the
+# stand-in and the addons need a look. A change only in the names of the game's UI files
+# (mixins, fonts, undocumented events) is a warning: the job stays green and keeps one open
+# issue, "UI names changed in Blizzard's files", up to date with the log. The log lists each
+# name that was added, removed or changed.
 
 on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   drift:
@@ -32,9 +39,31 @@ jobs:
         id: api
         continue-on-error: true
       # The fonts and the undocumented events come from the game's own UI files.
-      - run: cargo dev ui-names ui-source/Interface/AddOns --check
+      - run: cargo dev ui-names ui-source/Interface/AddOns --check 2>&1 | tee ui-names.log
         id: ui
+        shell: bash -o pipefail {0}
         continue-on-error: true
-      - name: Fail if the game changed
-        if: steps.api.outcome == 'failure' || steps.ui.outcome == 'failure'
+      - name: Report changed UI names as a warning and in one issue
+        if: steps.ui.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "::warning title=UI names changed in Blizzard's files::cargo dev ui-names ui-source/Interface/AddOns --check reports changes; see the issue."
+          title="UI names changed in Blizzard's files"
+          {
+            echo "The scheduled API drift job found names of the game's UI files that differ from \`tools/api\`."
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            echo '```'
+            tail -n 200 ui-names.log
+            echo '```'
+          } > body.md
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file body.md
+          else
+            gh issue create --title "$title" --body-file body.md
+          fi
+      - name: Fail if the game's API changed
+        if: steps.api.outcome == 'failure'
         run: exit 1
