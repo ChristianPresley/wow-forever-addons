@@ -53,6 +53,7 @@ Commands:
   observe-parse <file> [--year <n>]
                           read Logs/taint.log or a Forever Trace saved-variables file and print one
                           JSON record per line (the record of the observability collector)
+  observe [args]          start the observability app: runs wfam-watch up (package wfam-observe)
   observe-probe <game folder> [seconds]
                           watch Logs/WoWChatLog.txt, Logs/taint.log and the probe's saved variables
                           for the markers of /foreverprobe live and print how soon each appears
@@ -276,6 +277,15 @@ fn run() -> Result<bool, String> {
                 println!("{}", serde_json::to_string(&record).map_err(|error| error.to_string())?);
             }
             Ok(true)
+        }
+        (Some("observe"), _) => {
+            let status = std::process::Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string()))
+                .args(["run", "--quiet", "-p", "wfam-observe", "--bin", "wfam-watch", "--", "up"])
+                .args(&args[1..])
+                .current_dir(&root)
+                .status()
+                .map_err(|error| format!("wfam-watch could not start: {error}"))?;
+            Ok(status.success())
         }
         (Some("observe-probe"), Some(game)) => {
             let game = Path::new(game);
