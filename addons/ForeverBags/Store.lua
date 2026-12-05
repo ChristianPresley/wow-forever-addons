@@ -13,7 +13,7 @@ local ACCOUNT_FIRST, ACCOUNT_LAST = 15, 23 -- the bank tabs that all characters 
 local EQUIPMENT_SLOTS = 19
 
 -- The places of the items of a character, in the order of the lines of the tooltip.
-ns.PARTS = { "bags", "bank", "equipped", "mail" }
+ns.PARTS = { "bags", "bank", "equipped", "mail", "auctions" }
 local ATTACHMENTS = 16 -- ATTACHMENTS_MAX_RECEIVE of the game's MailFrame.lua
 
 local bankOpen = false
@@ -228,6 +228,29 @@ local function scanMail()
   me.mailSeen = time()
 end
 
+-- The items of the auctions of this character that are still for sale. The game sends
+-- OWNED_AUCTIONS_UPDATED after the auction house was asked for them (by its own window or by
+-- Forever Auctions); this addon never asks, it reads the answer.
+local function scanAuctions()
+  local house = C_AuctionHouse
+  if not (house and house.GetNumOwnedAuctions and house.GetOwnedAuctionInfo) then
+    return
+  end
+  local active = Enum and Enum.AuctionStatus and Enum.AuctionStatus.Active or 0
+  local counts = {}
+  local okCount, owned = pcall(house.GetNumOwnedAuctions)
+  for index = 1, okCount and type(owned) == "number" and owned or 0 do
+    local okInfo, info = pcall(house.GetOwnedAuctionInfo, index)
+    local itemID = okInfo and type(info) == "table" and type(info.itemKey) == "table" and info.itemKey.itemID
+    if type(itemID) == "number" and info.status == active then
+      counts[itemID] = (counts[itemID] or 0) + (type(info.quantity) == "number" and info.quantity or 1)
+    end
+  end
+  local me = ns.Me()
+  me.auctions = counts
+  me.auctionsSeen = time()
+end
+
 function ns.BankIsOpen()
   return bankOpen
 end
@@ -381,12 +404,14 @@ ns.OnLogin(function()
   for _, event in ipairs({
     "BAG_UPDATE_DELAYED", "PLAYER_MONEY", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_ENTERING_WORLD",
     "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "PLAYERBANKSLOTS_CHANGED", "BANK_TABS_CHANGED",
-    "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_CLOSED",
+    "MAIL_SHOW", "MAIL_INBOX_UPDATE", "MAIL_CLOSED", "OWNED_AUCTIONS_UPDATED",
   }) do
     pcall(events.RegisterEvent, events, event)
   end
   events:SetScript("OnEvent", function(_, event)
-    if event == "MAIL_SHOW" then
+    if event == "OWNED_AUCTIONS_UPDATED" then
+      pcall(scanAuctions)
+    elseif event == "MAIL_SHOW" then
       mailOpen = true
     elseif event == "MAIL_CLOSED" then
       -- A last look, then the mailbox is closed.

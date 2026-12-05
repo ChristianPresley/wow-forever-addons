@@ -47,6 +47,13 @@ T.advance(1)
 expect(me.mailSeen ~= nil and type(me.mail) == "table" and next(me.mail) == nil, "the open mailbox is read: the invoice of the stand-in has no items")
 T.fire("MAIL_CLOSED")
 T.advance(1)
+-- Auctions: the answer of the auction house about the auctions of this character is read.
+T.fire("OWNED_AUCTIONS_UPDATED")
+T.advance(1)
+expect(me.auctions[2589] == 5, "the 5 Linen Cloth for sale at the auction house are counted, got " .. tostring(me.auctions[2589]))
+lines = ns.OwnerLines(2589)
+expect(lines[1].text == "37 (bags 32, auctions 5)", "the line of this character names the auctions, got " .. tostring(lines[1].text))
+me.auctions = {}
 T.slash("/fbags", "count " .. H.itemLink(2589))
 T.slash("/fbags", "characters")
 expect(T.printed("Gold of all characters"), "/fbags characters prints the gold of all characters")
