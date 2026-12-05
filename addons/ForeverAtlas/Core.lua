@@ -11,19 +11,8 @@ ns.Usable = usable
 
 -- Player position on a map as two numbers from 0 to 100, or nil where the game hides it (instances).
 function ns.PlayerPosition(mapID)
-  mapID = mapID or C_Map.GetBestMapForUnit("player")
-  if not mapID then
-    return nil
-  end
-  local ok, position = pcall(C_Map.GetPlayerMapPosition, mapID, "player")
-  if not ok or not position then
-    return nil
-  end
-  local x, y = position:GetXY()
-  if not usable(x) or not usable(y) then
-    return nil
-  end
-  return x * 100, y * 100
+  local x, y = ns.Position.PlayerOnMap(mapID)
+  return x, y
 end
 
 function ns.MapName(mapID)

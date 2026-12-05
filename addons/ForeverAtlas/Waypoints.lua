@@ -9,30 +9,10 @@ local WORLD_MAP = 947
 local PIN_LOOK = { atlas = "Waypoint-MapPin-Tracked", texture = "Interface\\Minimap\\Ping\\ping5" }
 
 local arrow, driver
-local world = setmetatable({}, { __mode = "k" })
+local P = ns.Position
 
 local function waypoints()
   return ForeverAtlasCharDB.waypoints
-end
-
--- World position of a waypoint: { continent, north, west } in yards, or false.
-local function worldPosition(waypoint)
-  local known = world[waypoint]
-  if known ~= nil then
-    return known
-  end
-  local result = false
-  if C_Map.GetWorldPosFromMapPos and CreateVector2D then
-    local ok, continent, position = pcall(C_Map.GetWorldPosFromMapPos, waypoint.mapID, CreateVector2D(waypoint.x / 100, waypoint.y / 100))
-    if ok and ns.Usable(continent) and position then
-      local north, west = position:GetXY()
-      if ns.Usable(north) and ns.Usable(west) then
-        result = { continent, north, west }
-      end
-    end
-  end
-  world[waypoint] = result
-  return result
 end
 
 local function describe(waypoint)
@@ -84,23 +64,22 @@ local function update()
     arrow:Hide()
     return
   end
-  local target = worldPosition(waypoint)
-  local ok, north, west, _, continent = pcall(UnitPosition, "player")
-  if not target or not ok or not ns.Usable(north) or not ns.Usable(west) then
+  local targetContinent, targetNorth, targetWest = P.World(waypoint.mapID, waypoint.x, waypoint.y)
+  local continent, north, west = P.Player()
+  if not targetContinent or not continent then
     arrow:Hide()
     return
   end
   -- With the arrow turned off, the waypoint is still followed, so that arrival removes it.
   local showArrow = ns.GetOption("arrow")
   arrow.label:SetText(waypoint.label)
-  if ns.Usable(continent) and continent ~= target[1] then
+  if continent ~= targetContinent then
     arrow.texture:Hide()
     arrow.distance:SetText("on another continent")
     arrow:SetShown(showArrow)
     return
   end
-  local dNorth, dWest = target[2] - north, target[3] - west
-  local yards = math.sqrt(dNorth * dNorth + dWest * dWest)
+  local yards = P.Distance(north, west, targetNorth, targetWest)
   local arrival = ns.GetOption("arrivalYards")
   if yards <= (type(arrival) == "number" and arrival or 5) then
     ns.Print("arrived at " .. describe(waypoint) .. ".")
@@ -111,7 +90,7 @@ local function update()
   local facing = GetPlayerFacing and GetPlayerFacing()
   if ns.Usable(facing) then
     -- Facing and bearing both turn counterclockwise from north.
-    arrow.texture:SetRotation(math.atan2(dWest, dNorth) - facing)
+    arrow.texture:SetRotation(P.Bearing(north, west, targetNorth, targetWest) - facing)
     arrow.texture:Show()
   else
     arrow.texture:Hide()

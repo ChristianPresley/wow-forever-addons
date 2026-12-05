@@ -2,12 +2,13 @@
 ## Title: Forever Atlas
 ## Notes: A map window with smooth zoom in the place of the world map, coordinates on the map and on screen, waypoints with a direction arrow, map notes, and the quest and NPC pins of the game.
 ## Author: Christian Presley
-## Version: 0.5.18
+## Version: 0.5.19
 ## Category: Map
 ## SavedVariables: ForeverAtlasDB
 ## SavedVariablesPerCharacter: ForeverAtlasCharDB
 ## X-Website: https://github.com/ChristianPresley/wow-forever-addons
 
+Position.lua
 Core.lua
 Pins.lua
 Coords.lua

@@ -727,3 +727,56 @@ do
   state = ns.MinimapState()
   expect(not state.square and not state.scale and state.coords == nil and GetMinimapShape == nil, "turned off, the minimap is given back")
 end
+
+-- POSITION (Position.lua, the session of the pins). The file of positions that every Forever
+-- addon keeps a copy of: world and map positions, distance and direction, maps without a place.
+do
+  local P = ns.Position
+  P.ClearCache()
+  -- The stand-in puts a point of a map at x * 1000, y * 1000 yards on continent 0.
+  local continent, north, west = P.World(37, 42, 65)
+  expect(continent == 0 and math.abs(north - 420) < 1e-6 and math.abs(west - 650) < 1e-6, "a place of a map has its place in the world, got " .. tostring(north) .. ", " .. tostring(west))
+  local x, y = P.ToMap(0, 420, 650, 37)
+  expect(x and math.abs(x - 42) < 1e-6 and math.abs(y - 65) < 1e-6, "and the place in the world gives the place of the map back")
+  expect(P.ToMap(0, 1200, 650, 37) == nil, "a place past the edge of the map is not on it")
+  x = P.ToMap(0, 1200, 650, 37, true)
+  expect(x and math.abs(x - 120) < 1e-6, "unless asked for: then it is past 100, got " .. tostring(x))
+  expect(P.ToMap(1, 420, 650, 37, true) == nil, "a place of another continent is never on the map")
+  local c0, n0, w0, n1, w1 = P.MapRect(37)
+  expect(c0 == 0 and n0 == 0 and w0 == 0 and n1 == 1000 and w1 == 1000, "the corners of the map are where the game puts them")
+  expect(P.Distance(0, 0, 30, 40) == 50, "the distance between two places is in yards")
+  expect(math.abs(P.Bearing(0, 0, 0, 10) - math.pi / 2) < 1e-6, "west is a quarter turn counterclockwise from north")
+  local px, py, playerMap = P.PlayerOnMap()
+  expect(playerMap == 37 and math.abs(px - 42) < 1e-6 and math.abs(py - 65) < 1e-6, "the player is on the map of the game for the player")
+  local pc, pn, pw = P.Player()
+  expect(pc == 0 and pn == 420 and pw == 650, "the player has a place in the world")
+  -- Two zones side by side: Westfall (52) lies west of Elwynn Forest (37). Map 1429 is a cave
+  -- without a place in the world, inside Elwynn Forest.
+  local worldPos, mapInfo = C_Map.GetWorldPosFromMapPos, C_Map.GetMapInfo
+  C_Map.GetWorldPosFromMapPos = function(mapID, position)
+    if mapID == 1429 then
+      return nil
+    end
+    return 0, CreateVector2D(position.x * 1000 + (mapID == 52 and -1000 or 0), position.y * 1000)
+  end
+  C_Map.GetMapInfo = function(mapID)
+    if mapID == 1429 then
+      return { mapID = 1429, name = "Cave", mapType = 5, parentMapID = 37, flags = 0 }
+    end
+    return mapInfo(mapID)
+  end
+  P.ClearCache()
+  x, y = P.Translate(52, 90, 50, 37, true)
+  expect(x and math.abs(x + 10) < 1e-6 and math.abs(y - 50) < 1e-6, "a place of the zone next door is just past the edge, got " .. tostring(x))
+  expect(P.Translate(52, 90, 50, 37) == nil, "and is not on the map unless asked for")
+  expect(P.World(1429, 50, 50) == nil and P.WorldMap(1429) == 37, "a map without a place in the world gives its parent")
+  expect(P.WorldMap(37) == 37 and P.WorldMap(nil) == nil, "a map with a place gives itself")
+  C_Map.GetMapInfo, C_Map.GetWorldPosFromMapPos = mapInfo, worldPos
+  P.ClearCache()
+  -- Any number of addons hear of a new zone.
+  local heard = {}
+  P.OnZoneChanged(function(mapID) heard[#heard + 1] = mapID end)
+  P.OnZoneChanged(function(mapID) heard[#heard + 1] = mapID end)
+  T.fire("ZONE_CHANGED_NEW_AREA")
+  expect(#heard == 2 and heard[1] == 37, "every listener hears of the new zone, got " .. #heard)
+end
