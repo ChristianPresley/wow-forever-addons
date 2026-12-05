@@ -2,13 +2,15 @@
 ## Title: Forever Gather
 ## Notes: Remembers where you gather herbs, ore, fish, treasure and quest objects, and shows those places on the world map and the minimap.
 ## Author: Christian Presley
-## Version: 0.5.3
+## Version: 0.6.0
 ## Category: Map
 ## SavedVariables: ForeverGatherDB
 ## OptionalDeps: ForeverAtlas
 ## X-Website: https://github.com/ChristianPresley/wow-forever-addons
 
+Position.lua
 Core.lua
+Grid.lua
 Nodes.lua
 Route.lua
 WorldPins.lua

@@ -247,6 +247,7 @@ local worldPos = C_Map.GetWorldPosFromMapPos
 C_Map.GetWorldPosFromMapPos = function(mapID, position)
   return 0, CreateVector2D(position.x * 1000 + (mapID == 52 and 1000 or 0), position.y * 1000)
 end
+ns.Position.ClearCache()
 ForeverGatherDB.nodes[52] = { { kind = "herb", name = "Briarthorn", x = 0.01, y = 0.65, count = 1 } }
 local bx, by = ns.OnOtherMap(52, 0.01, 0.65, 37)
 expect(bx and math.abs(bx - 1.01) < 1e-6 and math.abs(by - 0.65) < 1e-6, "0.01 in Westfall is 1.01 on the map of Elwynn Forest")
@@ -261,6 +262,7 @@ local ox, oy = ns.MinimapOffset(across or { x = 0, y = 0 }, 0.99, 0.65, 1000, 10
 expect(ox and math.abs(ox - 14) < 1e-6 and math.abs(oy) < 1e-6, "from 10 yards before the border the node is 20 yards east on the minimap")
 ForeverGatherDB.nodes[52] = nil
 C_Map.GetWorldPosFromMapPos = worldPos
+ns.Position.ClearCache()
 
 -- A square minimap shows its corners; a round one does not.
 local corner = { x = 0.5, y = 0.57 } -- 80 yards east and 80 yards north of 0.42, 0.65
@@ -601,3 +603,71 @@ expect(select(2, ns.CountNodes()).fish == nil and ns.CountNodes() == 3, "/fgathe
 T.advance(1)
 H.world.zone = nil
 T.slash("/fgather", "options")
+
+-- The grid: a look near a place reads only the cells that the reach touches. Map 600 is a test
+-- map with 1000 by 1000 yards, as each map of the stand-in; cells are 50 yards (0.05).
+local field = {}
+for i = 0, 19 do
+  for j = 0, 19 do
+    field[#field + 1] = { kind = "herb", name = "Silverleaf", x = i * 0.05 + 0.01, y = j * 0.05 + 0.01, count = 1 }
+  end
+end
+local grid = ns.NewGrid(field, 37)
+expect(math.abs(grid.cw - 0.05) < 1e-9 and math.abs(grid.ch - 0.05) < 1e-9, "a cell is 50 yards")
+local looked = 0
+grid:Near(0.51, 0.51, 0.015, 0.015, function()
+  looked = looked + 1
+end)
+expect(looked >= 1 and looked <= 4, "a merge near a node looks at the nodes of at most four cells, not at all 400, got " .. looked)
+expect(ns.FindNode(field, "herb", "Silverleaf", 0.512, 0.508, 37) == field[10 * 20 + 11], "the node 2 yards away is found through the grid")
+expect(ns.FindNode(field, "herb", "Silverleaf", 0.535, 0.51, 37) == nil, "a node 25 yards away is another node")
+-- A node that moves to another cell is found in its new cell.
+local mover = field[1]
+local mx, my = mover.x, mover.y
+mover.x = 0.06
+grid:Move(mover, mx, my)
+local found
+grid:Near(0.06, 0.01, 0.001, 0.001, function(node)
+  found = found or node == mover
+end)
+expect(found, "a node that moved is in the cell of its new place")
+-- A field of the same herb 5 yards apart merges into one node per 15 yards.
+local row = {}
+for i = 0, 9 do
+  row[#row + 1] = { kind = "herb", name = "Bruiseweed", x = 0.3 + i * 0.005, y = 0.3, count = 1 }
+end
+ForeverGatherDB.nodes[38] = row
+local mapYards = ns.MapYards
+ns.MapYards = function() return 1000, 1000 end
+local merged = ns.CleanNodes()
+expect(merged > 0 and #ForeverGatherDB.nodes[38] + merged == 10, "duplicates merge through the grid, got " .. merged)
+local count = 0
+for _, node in ipairs(ForeverGatherDB.nodes[38]) do
+  count = count + node.count
+end
+expect(count == 10, "a merge keeps every gather")
+ForeverGatherDB.nodes[38] = nil
+ns.MapYards = mapYards
+ns.Changed()
+
+-- Around the player only the nodes within the reach: on map 37 the player is at 0.42, 0.65.
+local far = { kind = "ore", name = "Tin Vein", x = 0.95, y = 0.05, count = 1 }
+table.insert(ForeverGatherDB.nodes[37], far)
+ns.Changed()
+local function has(list, node)
+  for _, entry in ipairs(list) do
+    if entry.node == node then
+      return true
+    end
+  end
+  return false
+end
+expect(has(ns.NodesAround(37), far), "without a place every node of the map is around")
+expect(not has(ns.NodesAround(37, 0.42, 0.65, 200), far), "a node 800 yards away is not within 200 yards")
+expect(has(ns.NodesAround(37, 0.9, 0.1, 200), far), "from 70 yards away it is")
+local first, number = ns.NearList(37, 0.42, 0.65, 150)
+local again, same = ns.NearList(37, 0.43, 0.65, 150)
+expect(number == same and first == again, "a step of 10 yards keeps the list")
+local _, other = ns.NearList(37, 0.6, 0.65, 150)
+expect(other ~= number, "a ride of 180 yards makes a new list")
+ns.ForgetNode(37, far)

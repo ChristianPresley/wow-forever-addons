@@ -104,14 +104,17 @@ function ns.Record(kind, name, mapID, x, y)
     -- The place moves toward the average of the gathers there. The first gather of an imported
     -- node puts it where the player stands.
     local count = found.count + 1
+    local oldX, oldY = found.x, found.y
     found.x = found.x + (x - found.x) / count
     found.y = found.y + (y - found.y) / count
     found.count = count
+    ns.GridMoved(list, found, oldX, oldY)
     found.first = found.first or time()
     found.last = time()
   else
     found = { kind = kind, name = name, x = x, y = y, count = 1, first = time(), last = time() }
     list[#list + 1] = found
+    ns.GridAdded(list, found)
   end
   local entry = ForeverGatherDB.names[name]
   if type(entry) ~= "table" then
@@ -140,14 +143,15 @@ function ns.SameReach(kind, mapID)
 end
 
 -- The node of a list with this kind and name at this place, or nil. except is a node to pass over.
-function ns.FindNode(list, kind, name, x, y, mapID, except)
+-- grid is the grid of the list to look in; without one, the kept grid of the list.
+function ns.FindNode(list, kind, name, x, y, mapID, except, grid)
   local sameX, sameY = ns.SameReach(kind, mapID)
-  for _, node in ipairs(list) do
+  grid = grid or ns.GridOf(list, mapID)
+  return grid:Near(x, y, sameX, sameY, function(node)
     if node ~= except and node.kind == kind and node.name == name and math.abs(node.x - x) < sameX and math.abs(node.y - y) < sameY then
       return node
     end
-  end
-  return nil
+  end)
 end
 
 -- Merges the nodes of the same kind and name that are one node by the rule above (nodes of an
@@ -155,15 +159,20 @@ end
 function ns.CleanNodes()
   local merged = 0
   for mapID, list in pairs(ForeverGatherDB.nodes) do
+    -- A grid of its own, kept right as nodes go and move.
+    local grid = ns.NewGrid(list, mapID)
     local index = 1
     while index <= #list do
       local node = list[index]
-      local into = ns.FindNode(list, node.kind, node.name, node.x, node.y, mapID, node)
+      local into = ns.FindNode(list, node.kind, node.name, node.x, node.y, mapID, node, grid)
       if into then
         -- The place is the average by the gathers; a node without a gather counts as one.
         local a, b = math.max(into.count, 1), math.max(node.count, 1)
+        local oldX, oldY = into.x, into.y
         into.x = (into.x * a + node.x * b) / (a + b)
         into.y = (into.y * a + node.y * b) / (a + b)
+        grid:Remove(node)
+        grid:Move(into, oldX, oldY)
         into.count = into.count + node.count
         if node.first and (not into.first or node.first < into.first) then
           into.first = node.first
@@ -216,6 +225,7 @@ function ns.RecordSeen(kind, name, needs)
   if not found then
     found = { kind = kind, name = name, x = x, y = y, count = 0, seen = true, last = time() }
     list[#list + 1] = found
+    ns.GridAdded(list, found)
   end
   ns.Changed()
   return found, mapID

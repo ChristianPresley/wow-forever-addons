@@ -35,7 +35,19 @@ function ns.CheckNearby()
   local yards = ns.GetOption("alertYards")
   local nearest, nearestDistance, nearestEast, nearestNorth
   local new = 0
-  for _, entry in ipairs((ns.NearList(mapID))) do
+  -- The list has every node within yards * LEAVE of the player (and more). A node of a visit
+  -- that is not in it is farther: its visit ends.
+  local near = ns.NearList(mapID, px, py, yards * LEAVE)
+  local listed = {}
+  for _, entry in ipairs(near) do
+    listed[entry.node] = true
+  end
+  for node in pairs(visiting) do
+    if not listed[node] then
+      visiting[node] = nil
+    end
+  end
+  for _, entry in ipairs(near) do
     local east, north = (entry.x - px) * width, (py - entry.y) * height
     local distance = math.sqrt(east * east + north * north)
     local node = entry.node

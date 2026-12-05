@@ -1,10 +1,9 @@
 local _, ns = ...
 
 -- Pins of the learned nodes on the minimap. The minimap shows C_Minimap.GetViewRadius() yards
--- around the player. Where a map lies in the world comes from C_Map.GetWorldPosFromMapPos at
--- three corners of the map, so no axis of world space is assumed. With that, a node of another
--- zone of the same continent has a place on the player's map too (outside 0 to 1), and shows
--- on the minimap near the border.
+-- around the player. Where a map lies in the world comes from ns.Position (Position.lua, the
+-- shared copy of Forever Atlas). With that, a node of another zone of the same continent has a
+-- place on the player's map too (outside 0 to 1), and shows on the minimap near the border.
 
 local UPDATE_SECONDS = 0.1
 local LIST_SECONDS = 5 -- the list of nodes is built again after this long (the skill can change)
@@ -12,91 +11,106 @@ local FALLBACK_RADIUS = 150 -- yards, when the client gives no radius
 
 local layer
 local pins, shown = {}, 0
-local frames = {} -- [mapID] = { continent, ox, oy, ux, uy, vx, vy, width, height }, or false
 
--- Where a map lies in the world: its corner (ox, oy), the vectors of its width (ux, uy) and its
--- height (vx, vy) in yards, and the continent. Nil for a map without a place.
-function ns.MapFrame(mapID)
-  local known = frames[mapID]
-  if known ~= nil then
-    return known or nil
-  end
-  local continent
-  local function at(x, y)
-    local id, position = C_Map.GetWorldPosFromMapPos(mapID, CreateVector2D(x, y))
-    if position and ns.Usable(position.x) and ns.Usable(position.y) then
-      continent = id
-      return position.x, position.y
-    end
-  end
-  local ax, ay = at(0, 0)
-  local bx, by = at(1, 0)
-  local cx, cy = at(0, 1)
-  frames[mapID] = false
-  if not (ax and bx and cx) or not ns.Usable(continent) then
-    return nil
-  end
-  local frame = { continent = continent, ox = ax, oy = ay, ux = bx - ax, uy = by - ay, vx = cx - ax, vy = cy - ay }
-  frame.width = math.sqrt(frame.ux ^ 2 + frame.uy ^ 2)
-  frame.height = math.sqrt(frame.vx ^ 2 + frame.vy ^ 2)
-  if frame.width <= 0 or frame.height <= 0 then
-    return nil
-  end
-  frames[mapID] = frame
-  return frame
-end
-
--- The width and height of a map in yards, or nil.
+-- The width and height of a map in yards, or nil for a map without a place in the world.
 function ns.MapYards(mapID)
-  local frame = ns.MapFrame(mapID)
-  if frame then
-    return frame.width, frame.height
-  end
-  return nil
-end
-
--- A point of one map as a point of another map of the same continent (it can be outside 0 to
--- 1), or nil.
-function ns.OnOtherMap(fromMap, x, y, toMap)
-  local from, to = ns.MapFrame(fromMap), ns.MapFrame(toMap)
-  if not from or not to or from.continent ~= to.continent then
+  local P = ns.Position
+  local continent, n0, w0 = P.World(mapID, 0, 0)
+  if not continent then
     return nil
   end
-  local dx = from.ox + x * from.ux + y * from.vx - to.ox
-  local dy = from.oy + x * from.uy + y * from.vy - to.oy
-  return (dx * to.ux + dy * to.uy) / (to.width * to.width), (dx * to.vx + dy * to.vy) / (to.height * to.height)
+  local _, nx, wx = P.World(mapID, 100, 0)
+  local _, ny, wy = P.World(mapID, 0, 100)
+  local width, height = P.Distance(n0, w0, nx, wx), P.Distance(n0, w0, ny, wy)
+  if not width or width <= 0 or not height or height <= 0 then
+    return nil
+  end
+  return width, height
 end
 
+-- A point of one map (0 to 1) as a point of another map of the same continent (it can be
+-- outside 0 to 1), or nil.
+function ns.OnOtherMap(fromMap, x, y, toMap)
+  local tx, ty = ns.Position.Translate(fromMap, x * 100, y * 100, toMap, true)
+  if not tx then
+    return nil
+  end
+  return tx / 100, ty / 100
+end
 -- The nodes that can show on the minimap of a player on mapID, each with its place on that
 -- map: { { node = node, mapID = n, x = n, y = n }, ... }. The nodes of the map itself, and the
--- nodes of the other zones of its continent.
-function ns.NodesAround(mapID)
+-- nodes of the other zones of its continent. With the player's place px, py and a reach in
+-- yards, only the nodes within about that reach: the grid of each map gives them, and a map
+-- whose nodes are all farther is passed over.
+function ns.NodesAround(mapID, px, py, yards)
   local out = {}
-  for _, node in ipairs(ns.VisibleNodes(mapID)) do
-    out[#out + 1] = { node = node, mapID = mapID, x = node.x, y = node.y }
+  local function add(node, fromMap, x, y)
+    if ns.Visible(node) then
+      out[#out + 1] = { node = node, mapID = fromMap, x = x, y = y }
+    end
   end
-  for otherMap in pairs(ForeverGatherDB and ForeverGatherDB.nodes or {}) do
-    if otherMap ~= mapID and ns.Usable(otherMap) and not ns.MapTooLarge(otherMap) then
-      for _, node in ipairs(ns.VisibleNodes(otherMap)) do
-        local x, y = ns.OnOtherMap(otherMap, node.x, node.y, mapID)
-        if not x then
-          break -- the map has no place on this continent
+  local all = ForeverGatherDB and ForeverGatherDB.nodes or {}
+  for otherMap, list in pairs(all) do
+    if type(list) == "table" and ns.Usable(otherMap) and (otherMap == mapID or not ns.MapTooLarge(otherMap)) then
+      local cx, cy = px, py
+      if otherMap ~= mapID and px then
+        -- The player's place on the other map; nil when it has no place on this continent.
+        cx, cy = ns.OnOtherMap(mapID, px, py, otherMap)
+      end
+      local width, height = ns.MapYards(otherMap)
+      if px and cx and width then
+        local rx, ry = yards / width, yards / height
+        -- A map that the reach does not touch has no node near.
+        if cx + rx >= 0 and cx - rx <= 1 and cy + ry >= 0 and cy - ry <= 1 then
+          ns.GridOf(list, otherMap):Near(cx, cy, rx, ry, function(node)
+            if otherMap == mapID then
+              add(node, mapID, node.x, node.y)
+            else
+              local x, y = ns.OnOtherMap(otherMap, node.x, node.y, mapID)
+              if x then
+                add(node, otherMap, x, y)
+              end
+            end
+          end)
         end
-        out[#out + 1] = { node = node, mapID = otherMap, x = x, y = y }
+      elseif not px then
+        for _, node in ipairs(list) do
+          if otherMap == mapID then
+            add(node, mapID, node.x, node.y)
+          else
+            local x, y = ns.OnOtherMap(otherMap, node.x, node.y, mapID)
+            if not x then
+              break -- the map has no place on this continent
+            end
+            add(node, otherMap, x, y)
+          end
+        end
       end
     end
   end
   return out
 end
 
--- The same list, kept until the nodes or the options change, the player is on another map, or
--- LIST_SECONDS passed. The second result is a number that changes with each new list.
-local list, listMap, listTime
+-- The list of the nodes within reach + MARGIN yards of a place. It is kept while the player
+-- stays within MARGIN yards of that place and the reach is the same, until the nodes or the
+-- options change, the player is on another map, or LIST_SECONDS passed. Without a place, all
+-- nodes around. The second result is a number that changes with each new list.
+local MARGIN = 100
+local list, listMap, listTime, listX, listY, listYards
 local listDirty, listNumber = true, 0
-function ns.NearList(mapID)
+function ns.NearList(mapID, px, py, yards)
   local now = GetTime()
-  if listDirty or mapID ~= listMap or now - listTime > LIST_SECONDS then
-    list, listMap, listTime = ns.NodesAround(mapID), mapID, now
+  local moved = false
+  if px and listX then
+    local width, height = ns.MapYards(mapID)
+    if width then
+      local east, north = (px - listX) * width, (py - listY) * height
+      moved = east * east + north * north > MARGIN * MARGIN
+    end
+  end
+  if listDirty or mapID ~= listMap or now - listTime > LIST_SECONDS or moved or (px == nil) ~= (listX == nil) or (yards or 0) > (listYards or 0) then
+    list = ns.NodesAround(mapID, px, py, yards and (yards + MARGIN))
+    listMap, listTime, listX, listY, listYards = mapID, now, px, py, yards
     listDirty = false
     listNumber = listNumber + 1
   end
@@ -105,7 +119,6 @@ end
 ns.OnChange(function()
   listDirty = true
 end)
-
 -- Where a node is on the minimap, in pixels from its centre (right, up), or nil off the minimap.
 -- facing is the player's facing in radians when the minimap turns with the player, else nil.
 -- square is true for a square minimap: its corners show too.
@@ -179,7 +192,8 @@ local function draw()
   end
   local size = ns.GetOption("size")
   local square = isSquare()
-  local near, number = ns.NearList(mapID)
+  -- A square minimap shows its corners, at 1.42 times the radius.
+  local near, number = ns.NearList(mapID, px, py, radius * 1.42)
   if not dirty and last.number == number and last.px == px and last.py == py and last.radius == radius
     and last.half == half and last.facing == facing and last.size == size and last.square == square then
     return
