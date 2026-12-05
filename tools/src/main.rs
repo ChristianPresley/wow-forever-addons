@@ -14,6 +14,7 @@ mod harness;
 mod icon;
 mod lint;
 mod marketplace;
+mod observe;
 mod snapshot;
 mod track_icon;
 mod ui_names;
@@ -49,6 +50,12 @@ Commands:
                           marketplace copy in <folder>, with other files
                           --hold <a,b>         leave these addons out; each keeps its
                           published entry (needs --published)
+  observe-parse <file> [--year <n>]
+                          read Logs/taint.log or a Forever Trace saved-variables file and print one
+                          JSON record per line (the record of the observability collector)
+  observe-probe <game folder> [seconds]
+                          watch Logs/WoWChatLog.txt, Logs/taint.log and the probe's saved variables
+                          for the markers of /foreverprobe live and print how soon each appears
   icon <out.png>          draw the source image of the app icon
   track-icon              draw the symbols of Forever Quests (Media/Track.tga, Media/Compass.tga)";
 
@@ -261,6 +268,23 @@ fn run() -> Result<bool, String> {
             println!("{}  {0}x{0}", track_icon::SIZE);
             println!("-> {}", texture.display());
             println!("-> {} (to look at)", preview.display());
+            Ok(true)
+        }
+        (Some("observe-parse"), Some(file)) => {
+            let year = args.iter().position(|arg| arg == "--year").and_then(|index| args.get(index + 1)).and_then(|year| year.parse().ok());
+            for record in observe::parse_file(Path::new(file), year)? {
+                println!("{}", serde_json::to_string(&record).map_err(|error| error.to_string())?);
+            }
+            Ok(true)
+        }
+        (Some("observe-probe"), Some(game)) => {
+            let game = Path::new(game);
+            let mut files = vec![game.join("Logs").join("WoWChatLog.txt"), game.join("Logs").join("taint.log")];
+            if let Ok(accounts) = std::fs::read_dir(game.join("WTF").join("Account")) {
+                files.extend(accounts.flatten().map(|account| account.path().join("SavedVariables").join("ForeverProbe.lua")).filter(|path| path.parent().is_some_and(Path::exists)));
+            }
+            let seconds = args.get(2).and_then(|seconds| seconds.parse().ok()).unwrap_or(180);
+            observe::watch_probe_markers(&files, seconds);
             Ok(true)
         }
         (Some("icon"), Some(out)) => {
