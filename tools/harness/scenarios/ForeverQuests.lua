@@ -509,6 +509,65 @@ expect(under(block40) == tracker.ContentsFrame and under(block176) == block40, "
 layoutsBefore = H.trackerLayouts
 ns.SetOption("sortAlpha", false)
 expect(H.trackerLayouts == layoutsBefore and under(block176) == tracker.ContentsFrame and under(block40) == block176, "with both orders off the quests are in the order of the game again")
+-- The addon only hooks the game's tracker: it never writes a field of the tracker, of a block, or
+-- of a text of a block (a write there taints the game's code, see research/map-quest-navigation.md).
+-- Every raw field is recorded after a layout by the game, the addon then does all its work
+-- (order, ready look, glow, compass symbols) without a new layout, and the fields are compared.
+local function trackerTables()
+  local list = { tracker, tracker.ContentsFrame }
+  local block = tracker.firstBlock
+  while block do
+    list[#list + 1] = block
+    list[#list + 1] = block.HeaderText
+    list[#list + 1] = block.HeaderButton
+    for _, line in pairs(block.usedLines or {}) do
+      list[#list + 1] = line
+      list[#list + 1] = line.Text
+    end
+    block = block.nextBlock
+  end
+  return list
+end
+local function snapshot()
+  local copy = {}
+  for _, object in ipairs(trackerTables()) do
+    local fields = {}
+    for field, value in next, object do
+      fields[field] = value
+    end
+    copy[object] = fields
+  end
+  return copy
+end
+local function changedFields(before)
+  local changed = {}
+  for object, fields in pairs(before) do
+    for field, value in next, object do
+      if not rawequal(fields[field], value) then
+        changed[#changed + 1] = tostring(field)
+      end
+    end
+    for field in pairs(fields) do
+      if rawget(object, field) == nil then
+        changed[#changed + 1] = tostring(field) .. " (removed)"
+      end
+    end
+  end
+  return changed
+end
+tracker:Update()
+layoutsBefore = H.trackerLayouts
+local fieldsBefore = snapshot()
+ns.SetOption("popProgress", true)
+ns.SetOption("sortAlpha", true)
+ns.RefreshTracker()
+expect(H.trackerLayouts == layoutsBefore and under(block176) == tracker.ContentsFrame and mark40.on, "the addon did its work on the tracker without a layout by the game")
+local changed = changedFields(fieldsBefore)
+expect(#changed == 0, "the addon writes no field of the game's tracker, its blocks or their texts, wrote: " .. table.concat(changed, ", "))
+ns.SetOption("popProgress", false)
+ns.SetOption("sortAlpha", false)
+changed = changedFields(fieldsBefore)
+expect(#changed == 0, "and none when its order goes off, wrote: " .. table.concat(changed, ", "))
 -- With the option off the tracker is the game's again.
 ns.SetOption("sortAlpha", true)
 ns.SetOption("trackerLook", false)
