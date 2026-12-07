@@ -32,7 +32,8 @@ local ADDON, ns = ...
 --   marks    = the markers of the player, the oldest first: stamp + { text, shot, shots }. They are in
 --     the events too, but here no other event pushes them out.
 --   internal = { count, last }: errors of Forever Trace itself, which it caught
--- A stamp is { t = time(), at = "2026-11-23 14:02:11", session, map, zone, fight }.
+-- A stamp is { t = time(), at = "2026-11-23 14:02:11", session, seq, map, zone, fight }. `seq` counts the
+-- stamps of the session up from 1, so a reader can put events of several lists in order and see gaps.
 -- A value that the game hides is stored as the text "secret".
 
 local DATA_VERSION = 1
@@ -154,7 +155,10 @@ function ns.ReadPlace()
   ns.where.zone = ns.Plain(GetRealZoneText(), 80)
 end
 
+local seq = 0 -- the last stamp's number; each login and /reload starts a new Lua state, so it starts at 0
 local function stamp(target)
+  seq = seq + 1
+  target.seq = seq
   target.t = time()
   target.at = date("%Y-%m-%d %H:%M:%S")
   target.session = ForeverTraceDB.session

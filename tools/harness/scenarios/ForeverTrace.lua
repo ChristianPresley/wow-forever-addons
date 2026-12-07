@@ -20,6 +20,7 @@ expect(#db.sessions == 1 and db.sessions[1].session == 1 and db.sessions[1].how 
 expect(type(db.sessions[1].build) == "string" and type(db.sessions[1].versions) == "table", "the session has the build and the versions")
 expect(db.events[1] and db.events[1].kind == "login" and db.events[1].zone == "Elwynn Forest" and db.events[1].map == 37, "the login is the first event, with the zone and the map")
 expect(db.events[1].t and db.events[1].at:find("^%d%d%d%d%-%d%d%-%d%d %d%d:%d%d:%d%d$") and db.events[1].session == 1 and db.events[1].fight == false, "an event has the time, the session and the fight")
+expect(db.events[1].seq == 1, "the first stamp of a session is number 1")
 
 -- The loaded addons: the Forever ones with their versions, the others by name.
 local addOns = { { "ForeverBags", true, "0.3.1" }, { "Questie", true, "11.2" }, { "ForeverGear", false, "0.2.0" }, { "ForeverMeter", true, nil } }
@@ -53,6 +54,7 @@ local bags = lastError()
 expect(#db.errors == 1 and bags.kind == "error" and bags.message == BAGS and bags.stack == BAGS_STACK and bags.locals == "slot = nil", "a Lua error is stored with its message, stack and locals")
 expect(bags.addon == "ForeverBags" and bags.forever == "ForeverBags" and bags.ours == true, "the path says that it is an error of Forever Bags")
 expect(bags.count == 1 and bags.first.session == 1 and bags.first.zone == "Elwynn Forest" and bags.first.map == 37 and bags.first.fight == false, "the error has the session, the place and the fight")
+expect(bags.first.seq > db.events[1].seq and lastEvent().seq > bags.first.seq, "each stamp has the next number of the session")
 expect(bags.version == "0.3.1" and bags.versions == nil, "the error has the version of its Forever addon, not the whole list")
 expect(T.printed("error in ForeverBags: Interface/AddOns/ForeverBags/Core.lua:12"), "a new error is said in the chat")
 expect(lastEvent().kind == "error" and lastEvent().addon == "ForeverBags" and lastEvent().text:find("^#1 "), "a new error is an event of the ring")
