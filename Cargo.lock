@@ -4510,6 +4510,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wfam-observe"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ureq",
+]
+
+[[package]]
 name = "which"
 version = "7.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

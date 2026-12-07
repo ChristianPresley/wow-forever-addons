@@ -1,5 +1,5 @@
 [workspace]
-members = ["client/core", "client/src-tauri", "tools"]
+members = ["client/core", "client/src-tauri", "tools", "tools/observe"]
 resolver = "2"
 
 [workspace.package]

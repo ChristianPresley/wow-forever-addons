@@ -1,0 +1,8 @@
+# The wfam-observe collector and viewer. Built and started by `wfam-watch up` (Podman in WSL).
+FROM docker.io/library/python:3.12-alpine
+WORKDIR /app
+COPY collector.py index.html ./
+VOLUME /data
+EXPOSE 7777
+STOPSIGNAL SIGINT
+CMD ["python", "-u", "collector.py"]

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forever Observe</title>
+<style>
+:root { --bg:#fbfbfa; --fg:#1d1d1b; --muted:#6b6b66; --line:#e4e3de; --warn:#9a6200; --err:#b3261e; --info:#2f6f4f; --accent:#2b5fb4; --code:#f2f1ec; }
+@media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#e8e7e2; --muted:#9a9993; --line:#2c2c2a; --warn:#e0a43a; --err:#f07167; --info:#7cc49b; --accent:#7aa7f0; --code:#1f1f1d; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, sans-serif; }
+header { display:flex; gap:16px; align-items:center; flex-wrap:wrap; padding:10px 16px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:1; }
+h1 { font-size:15px; margin:0; }
+nav button { background:none; border:0; color:var(--muted); font:inherit; padding:4px 8px; cursor:pointer; border-radius:4px; }
+nav button.on { color:var(--fg); background:var(--code); }
+select, input { font:inherit; color:var(--fg); background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:2px 6px; }
+#status { margin-left:auto; color:var(--muted); font-size:12px; }
+main { padding:8px 16px 40px; }
+.rec { border-bottom:1px solid var(--line); padding:6px 0; }
+.rec summary { cursor:pointer; list-style:none; display:flex; gap:10px; }
+.ts { color:var(--muted); font:12px ui-monospace, monospace; white-space:nowrap; }
+.sev { font:600 11px ui-monospace, monospace; min-width:42px; }
+.WARN { color:var(--warn); } .ERROR { color:var(--err); } .INFO { color:var(--info); }
+.addon { color:var(--accent); white-space:nowrap; }
+.body { overflow-wrap:anywhere; }
+pre { background:var(--code); padding:8px; border-radius:4px; overflow-x:auto; font:12px/1.5 ui-monospace, monospace; margin:6px 0; }
+a { color:var(--accent); }
+.count { font:600 13px ui-monospace, monospace; min-width:48px; text-align:right; }
+.chain li { font:12px/1.6 ui-monospace, monospace; }
+.chain li.ours { font-weight:700; }
+.muted { color:var(--muted); }
+.reload { margin:14px 0 4px; font-weight:600; border-top:2px solid var(--line); padding-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Forever Observe</h1>
+  <nav id="tabs">
+    <button data-v="live" class="on">Live tail</button>
+    <button data-v="errors">Errors by stack</button>
+    <button data-v="taint">Taint chains</button>
+    <button data-v="timeline">Timeline</button>
+  </nav>
+  <label>Addon <select id="addon"><option value="">all</option></select></label>
+  <span id="status">connecting…</span>
+</header>
+<main id="main"></main>
+<script>
+const $ = s => document.querySelector(s);
+let view = "live", addon = "", cfg = { repo_root: "", repo_url: "" };
+const live = [];
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+
+// Interface/AddOns/<Addon>/<file>.lua:<line> -> a link to addons/<Addon>/<file>.lua in the repository.
+function linkify(text) {
+  return esc(text).replace(/Interface\/AddOns\/([A-Za-z0-9_]+)\/([^\s:()]+\.(?:lua|xml)):(\d+)/g, (m, ad, file, line) => {
+    if (!(cfg.repo_addons || []).includes(ad)) return m;
+    const rel = `addons/${ad}/${file}`;
+    const gh = `${cfg.repo_url}/${rel}#L${line}`;
+    const vs = cfg.repo_root ? `vscode://file/${cfg.repo_root}/${rel}:${line}` : gh;
+    return `<a href="${esc(vs)}" title="Open ${esc(rel)}:${line} in VS Code">${m}</a> <a href="${esc(gh)}" class="muted" title="GitHub">↗</a>`;
+  });
+}
+const ours = f => (cfg.repo_addons || []).some(a => f.includes(`Interface/AddOns/${a}/`));
+
+function recHtml(r, open) {
+  const a = r.attributes || {}, chain = a["taint.chain"] || [];
+  const when = (r.ts || "").replace("T", " ") || new Date(r.observed_ms).toLocaleTimeString();
+  return `<details class="rec" ${open ? "open" : ""}><summary>
+    <span class="ts">${esc(when)}</span><span class="sev ${esc(r.severity)}">${esc(r.severity)}</span>
+    <span class="addon">${esc(r.addon || "")}</span><span class="body">${linkify(r.body)}</span></summary>
+    ${a["code.filepath"] ? `<div>at ${linkify(a["code.filepath"] + ":" + a["code.lineno"])}</div>` : ""}
+    ${a["exception.stacktrace"] ? `<pre>${linkify(a["exception.stacktrace"])}</pre>` : ""}
+    ${a["secret.origin"] ? `<div class="muted">${esc(a["secret.origin"])}</div>` : ""}
+    ${chain.length ? `<ol class="chain">${chain.map(f => `<li class="${ours(f) ? "ours" : ""}">${linkify(f)}</li>`).join("")}</ol>` : ""}
+    <div class="muted" style="font-size:12px">${esc(r.kind)} · ${esc(r.file)} @ ${r.offset} · session ${esc(r.session)}</div></details>`;
+}
+
+const q = p => fetch(p).then(r => r.json());
+const addonQ = () => addon ? `&addon=${encodeURIComponent(addon)}` : "";
+
+async function render() {
+  const m = $("#main");
+  if (view === "live") {
+    const rows = live.filter(r => !addon || r.addon === addon).slice(-500).reverse();
+    m.innerHTML = rows.length ? rows.map(r => recHtml(r)).join("") : `<p class="muted">No records yet. Turn on <code>/console taintLog 1</code> in the game; entries appear as taint.log grows.</p>`;
+  } else if (view === "errors") {
+    const gs = await q(`/groups?x=1${addonQ()}`);
+    m.innerHTML = gs.map(g => `<div style="display:flex;gap:10px"><span class="count">${g.n}×</span><div style="flex:1">${recHtml(g.sample)}</div></div>`).join("") || `<p class="muted">No errors.</p>`;
+  } else if (view === "taint") {
+    const rows = await q(`/replay?tail=1&limit=300&kind=taint${addonQ()}`);
+    const blocked = await q(`/replay?tail=1&limit=300&kind=blocked${addonQ()}`);
+    const all = rows.concat(blocked).sort((a, b) => b.id - a.id);
+    m.innerHTML = all.map(r => recHtml(r, true)).join("") || `<p class="muted">No taint.</p>`;
+  } else if (view === "timeline") {
+    const t = await q(`/reloads`);
+    const rows = await q(`/replay?tail=1&limit=5000${addonQ()}`);
+    let html = "";
+    for (const s of t.sessions.slice().reverse()) {
+      html += `<h3>Watcher session ${esc(s.session)} · ${new Date(s.start_ms).toLocaleString()} · ${s.n} records</h3>`;
+      const inS = rows.filter(r => r.session === s.session);
+      let reload = 0;
+      html += `<div class="reload">Before the first reload</div>`;
+      for (const r of inS) {
+        if (r.kind === "savedvariables.written") { reload = r.reload; html += `<div class="reload">Reload ${reload} · ${new Date(r.observed_ms).toLocaleTimeString()}</div>`; continue; }
+        html += recHtml(r);
+      }
+    }
+    m.innerHTML = html || `<p class="muted">No sessions yet.</p>`;
+  }
+}
+
+async function refreshAddons() {
+  const t = await q("/reloads"), sel = $("#addon");
+  for (const a of t.addons) if (![...sel.options].some(o => o.value === a)) sel.add(new Option(a, a));
+}
+
+async function start() {
+  cfg = await q("/config");
+  live.push(...await q("/replay?tail=1&limit=500"));
+  await refreshAddons();
+  render();
+  const es = new EventSource("/stream");
+  es.onopen = () => $("#status").textContent = "live";
+  es.onerror = () => $("#status").textContent = "reconnecting…";
+  let pend = null;
+  es.onmessage = e => {
+    const r = JSON.parse(e.data);
+    live.push(r); if (live.length > 2000) live.splice(0, live.length - 2000);
+    $("#status").textContent = `live · last ${new Date().toLocaleTimeString()}`;
+    if (r.addon && ![...$("#addon").options].some(o => o.value === r.addon)) $("#addon").add(new Option(r.addon, r.addon));
+    clearTimeout(pend); pend = setTimeout(render, 150);
+  };
+}
+
+$("#tabs").onclick = e => { const v = e.target.dataset.v; if (!v) return; view = v; document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); render(); };
+$("#addon").onchange = e => { addon = e.target.value; render(); };
+start();
+</script>
+</body>
+</html>
