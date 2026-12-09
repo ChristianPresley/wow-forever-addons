@@ -294,6 +294,26 @@ expect(ForeverAuctionsGraphFrame and ForeverAuctionsGraphFrame:IsShown(), "/fah 
 T.slash("/fah", "graph")
 expect(T.printed("after /fah graph"), "/fah graph without an item says how to use it")
 ns.ShowGraph(99999, 0)
+
+-- The small graph beside the tooltip of an item at the auction house.
+GameTooltip:SetOwner(AuctionHouseFrame.CommoditiesSellFrame, "ANCHOR_RIGHT")
+GameTooltip:Show()
+expect(ns.ShowTooltipGraph(GameTooltip, 12347) == true and select(2, ns.TooltipGraphShown()) == 12347,
+  "an item tooltip of the auction house window gets the graph")
+GameTooltip:Hide()
+expect(not ns.TooltipGraphShown(), "the graph goes with the tooltip")
+GameTooltip:SetOwner(UIParent, "ANCHOR_RIGHT")
+expect(ns.ShowTooltipGraph(GameTooltip, 12347) == false, "a tooltip outside the auction house gets no graph")
+GameTooltip:SetOwner(AuctionHouseFrame.CommoditiesSellFrame, "ANCHOR_RIGHT")
+expect(ns.ShowTooltipGraph(GameTooltip, 99999) == false, "an item without prices gets no graph")
+H.world.secret = true
+expect(ns.ShowTooltipGraph(GameTooltip, 12347) == false, "no graph in a fight")
+H.world.secret = false
+T.slash("/fah", "graph off")
+expect(ns.GetOption("tooltipGraph") == false and ns.ShowTooltipGraph(GameTooltip, 12347) == false, "/fah graph off turns the tooltip graph off")
+T.slash("/fah", "graph on")
+expect(ns.GetOption("tooltipGraph") == true and ns.ShowTooltipGraph(GameTooltip, 12347) == true, "/fah graph on turns it on again")
+GameTooltip:Hide()
 ns.Prices()[12347] = nil
 
 -- Prices of items not seen for 90 days are deleted, unless the item has a price alert.

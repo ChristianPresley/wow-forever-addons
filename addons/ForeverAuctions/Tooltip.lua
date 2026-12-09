@@ -104,6 +104,9 @@ if TooltipDataProcessor and Enum and Enum.TooltipDataType then
   TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
     if isItemTooltip(tooltip) and data then
       addLines(tooltip, data.id)
+      if tooltip == GameTooltip and ns.ShowTooltipGraph then
+        pcall(ns.ShowTooltipGraph, tooltip, data.id)
+      end
     end
   end)
 end

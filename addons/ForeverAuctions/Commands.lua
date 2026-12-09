@@ -16,6 +16,7 @@ local function help()
   print("  /fah dealpercent [number] - set the percentage of the average that makes a deal")
   print("  /fah panel, /fah alerts, /fah undercutcheck - turn the shopping list panel, the price alerts or the undercut message on or off")
   print("  /fah graph [item link] [days] - the price graph of an item; a click on a row of the price window opens it too")
+  print("  /fah graph on, /fah graph off - the price graph beside item tooltips at the auction house")
   print("  /fah export, /fah import - copy the stored prices as text to another character, or read such a text")
   print("  /fah mail - take the gold and items of all auction house mail (at a mailbox)")
   print("  /fah craft - turn the crafting cost and profit on or off. Select recipes in a profession window so they are known")
@@ -204,6 +205,9 @@ SlashCmdList["FOREVERAUCTIONS"] = function(input)
     ns.ToggleHistory()
   elseif command == "scan" then
     ns.StartScan()
+  elseif command == "graph" and (rest:lower() == "on" or rest:lower() == "off") then
+    ns.SetOption("tooltipGraph", rest:lower() == "on")
+    ns.Print("price graph beside item tooltips at the auction house " .. rest:lower() .. ".")
   elseif command == "graph" then
     local itemID = tonumber(rest:match("item:(%d+)")) or tonumber(rest:match("^(%d+)"))
     if not itemID then

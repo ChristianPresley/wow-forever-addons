@@ -188,6 +188,16 @@ local function buildBuying()
     end,
   })
   buying:Check({
+    label = "Price graph beside item tooltips at the auction house",
+    hint = "When you point at an item at the auction house (search results, your auctions, the sell slot), a small graph of its lowest price per day shows beside the tooltip. Not in a fight. /fah graph on or off does the same.",
+    get = function()
+      return ns.GetOption("tooltipGraph")
+    end,
+    set = function(value)
+      ns.SetOption("tooltipGraph", value)
+    end,
+  })
+  buying:Check({
     label = "Crafting cost and profit",
     hint = "Select a recipe in a profession window and the addon notes its reagents. Tooltips and the price window then show the cost of the reagents and the profit at the auction house.",
     get = function()

@@ -2,17 +2,18 @@ local _, ns = ...
 
 -- Price graph: the lowest price of each day of one item, as bars, for a range of dates.
 -- The data is the daily lows that the addon keeps for each item (the "days of prices" option).
+-- Two places show it: a window (/fah graph, a click in the price window) and a small graph beside the
+-- item tooltip at the auction house.
 
 local DAY = 86400
 local FRAME_NAME = "ForeverAuctionsGraphFrame"
 local WIDTH, HEIGHT = 600, 380
-local PLOT_LEFT, PLOT_RIGHT, PLOT_TOP, PLOT_BOTTOM = 96, 20, 92, 52
-local PLOT_WIDTH = WIDTH - PLOT_LEFT - PLOT_RIGHT
-local PLOT_HEIGHT = HEIGHT - PLOT_TOP - PLOT_BOTTOM
 -- Ranges of the buttons, in days. Nil is everything that is stored.
 local RANGES = { { 7, "7 days" }, { 14, "14 days" }, { 30, "30 days" }, { 90, "90 days" }, { nil, "All" } }
+local TIP_WIDTH, TIP_HEIGHT = 230, 120
 
-local frame
+local frame, tip
+local hooked = {} -- the tooltips whose hiding hides the small graph
 local current = { itemID = nil, days = 14 }
 
 -- The daily lows of an item in the last number of days (nil: all), the oldest first.
@@ -47,51 +48,59 @@ local function dateOf(day)
   return date("%b %d", day * DAY + DAY / 2)
 end
 
-local function texture(layer, r, g, b, a)
-  local t = frame.plot:CreateTexture(nil, layer)
-  t:SetColorTexture(r, g, b, a)
-  return t
+---------------------------------------------------------------------------------------------------
+-- A plot: bars, the average line and the labels of the axes, on a frame of a given size.
+
+local function createPlot(parent, width, height, left, top)
+  local view = { width = width, height = height, bars = {} }
+  view.plot = CreateFrame("Frame", nil, parent)
+  view.plot:SetPoint("TOPLEFT", left, -top)
+  view.plot:SetSize(width, height)
+  local background = view.plot:CreateTexture(nil, "BACKGROUND")
+  background:SetAllPoints()
+  background:SetColorTexture(1, 1, 1, 0.04)
+  local axis = view.plot:CreateTexture(nil, "BORDER")
+  axis:SetColorTexture(0.6, 0.6, 0.6, 0.8)
+  axis:SetPoint("BOTTOMLEFT")
+  axis:SetSize(width, 1)
+  view.avgLine = view.plot:CreateTexture(nil, "OVERLAY")
+  view.avgLine:SetColorTexture(0.4, 0.8, 1, 0.9)
+  view.topLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  view.topLabel:SetPoint("TOPRIGHT", view.plot, "TOPLEFT", -6, 0)
+  view.startLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  view.startLabel:SetPoint("TOPLEFT", view.plot, "BOTTOMLEFT", 0, -4)
+  view.endLabel = parent:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+  view.endLabel:SetPoint("TOPRIGHT", view.plot, "BOTTOMRIGHT", 0, -4)
+  return view
 end
 
-local function draw()
-  if not (frame and frame:IsShown() and current.itemID) then
-    return
-  end
-  frame.TitleText:SetText("Price graph: " .. (C_Item.GetItemInfo and C_Item.GetItemInfo(current.itemID) or ("item " .. current.itemID)))
-  for i, button in ipairs(frame.rangeButtons) do
-    button:SetEnabled(RANGES[i][1] ~= current.days)
-  end
-  for _, bar in ipairs(frame.bars) do
+-- Draws the graph of an item into a plot. Returns what GraphData returns.
+local function drawPlot(view, itemID, days)
+  for _, bar in ipairs(view.bars) do
     bar:Hide()
   end
-  local points, low, high, average = ns.GraphData(current.itemID, current.days)
-  local today = math.floor(time() / DAY)
-  frame.avgLine:SetShown(points ~= nil)
+  local points, low, high, average = ns.GraphData(itemID, days)
+  view.avgLine:SetShown(points ~= nil)
   if not points then
-    frame.empty:Show()
-    frame.summary:SetText("")
-    frame.topLabel:SetText("")
-    frame.bottomLabel:SetText("")
-    frame.startLabel:SetText("")
-    frame.endLabel:SetText("")
-    return
+    view.topLabel:SetText("")
+    view.startLabel:SetText("")
+    view.endLabel:SetText("")
+    return nil
   end
-  frame.empty:Hide()
+  local today = math.floor(time() / DAY)
   -- The days on the axis: the whole range, or from the first stored day for "All".
-  local first = current.days and (today - current.days + 1) or points[1].day
-  local span = today - first + 1
-  local slot = PLOT_WIDTH / span
+  local first = days and (today - days + 1) or points[1].day
+  local slot = view.width / (today - first + 1)
   local top = high > 0 and high or 1
   for i, point in ipairs(points) do
-    local bar = frame.bars[i]
+    local bar = view.bars[i]
     if not bar then
-      bar = texture("ARTWORK", 0.85, 0.65, 0.34, 0.9)
-      frame.bars[i] = bar
+      bar = view.plot:CreateTexture(nil, "ARTWORK")
+      view.bars[i] = bar
     end
-    local height = math.max(1, PLOT_HEIGHT * point.price / top)
     bar:ClearAllPoints()
-    bar:SetPoint("BOTTOMLEFT", frame.plot, "BOTTOMLEFT", (point.day - first) * slot + slot * 0.15, 0)
-    bar:SetSize(math.max(1, slot * 0.7), height)
+    bar:SetPoint("BOTTOMLEFT", view.plot, "BOTTOMLEFT", (point.day - first) * slot + slot * 0.15, 0)
+    bar:SetSize(math.max(1, slot * 0.7), math.max(1, view.height * point.price / top))
     if point.price == low then
       bar:SetColorTexture(0.3, 0.85, 0.3, 0.95)
     else
@@ -99,15 +108,35 @@ local function draw()
     end
     bar:Show()
   end
-  frame.avgLine:ClearAllPoints()
-  frame.avgLine:SetPoint("BOTTOMLEFT", frame.plot, "BOTTOMLEFT", 0, PLOT_HEIGHT * average / top)
-  frame.avgLine:SetSize(PLOT_WIDTH, 1)
-  frame.topLabel:SetText(ns.Money(high))
-  frame.bottomLabel:SetText("0")
-  frame.startLabel:SetText(dateOf(first))
-  frame.endLabel:SetText(dateOf(today))
-  frame.summary:SetText(string.format("%d days with a price. Lowest %s, highest %s, average %s (the line).",
-    #points, ns.Money(low), ns.Money(high), ns.Money(average)))
+  view.avgLine:ClearAllPoints()
+  view.avgLine:SetPoint("BOTTOMLEFT", view.plot, "BOTTOMLEFT", 0, view.height * average / top)
+  view.avgLine:SetSize(view.width, 1)
+  view.topLabel:SetText(ns.Money(high))
+  view.startLabel:SetText(dateOf(first))
+  view.endLabel:SetText(dateOf(today))
+  return points, low, high, average
+end
+
+local function itemName(itemID)
+  local name = C_Item.GetItemInfo and C_Item.GetItemInfo(itemID)
+  return type(name) == "string" and name or ("item " .. itemID)
+end
+
+---------------------------------------------------------------------------------------------------
+-- The window
+
+local function draw()
+  if not (frame and frame:IsShown() and current.itemID) then
+    return
+  end
+  frame.TitleText:SetText("Price graph: " .. itemName(current.itemID))
+  for i, button in ipairs(frame.rangeButtons) do
+    button:SetEnabled(RANGES[i][1] ~= current.days)
+  end
+  local points, low, high, average = drawPlot(frame.view, current.itemID, current.days)
+  frame.empty:SetShown(points == nil)
+  frame.summary:SetText(points and string.format("%d days with a price. Lowest %s, highest %s, average %s (the line).",
+    #points, ns.Money(low), ns.Money(high), ns.Money(average)) or "")
 end
 
 local function createWindow()
@@ -155,30 +184,11 @@ local function createWindow()
   frame.summary:SetPoint("RIGHT", content, "RIGHT", -16, 0)
   frame.summary:SetJustifyH("LEFT")
 
-  frame.plot = CreateFrame("Frame", nil, content)
-  frame.plot:SetPoint("TOPLEFT", PLOT_LEFT, -PLOT_TOP)
-  frame.plot:SetSize(PLOT_WIDTH, PLOT_HEIGHT)
-  local background = frame.plot:CreateTexture(nil, "BACKGROUND")
-  background:SetAllPoints()
-  background:SetColorTexture(1, 1, 1, 0.04)
-  local axis = texture("BORDER", 0.6, 0.6, 0.6, 0.8)
-  axis:SetPoint("BOTTOMLEFT")
-  axis:SetSize(PLOT_WIDTH, 1)
-  frame.avgLine = texture("OVERLAY", 0.4, 0.8, 1, 0.9)
-  frame.bars = {}
-
-  frame.topLabel = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  frame.topLabel:SetPoint("TOPRIGHT", frame.plot, "TOPLEFT", -6, 0)
-  frame.bottomLabel = content:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  frame.bottomLabel:SetPoint("BOTTOMRIGHT", frame.plot, "BOTTOMLEFT", -6, 0)
-  frame.startLabel = content:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-  frame.startLabel:SetPoint("TOPLEFT", frame.plot, "BOTTOMLEFT", 0, -6)
-  frame.endLabel = content:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
-  frame.endLabel:SetPoint("TOPRIGHT", frame.plot, "BOTTOMRIGHT", 0, -6)
+  frame.view = createPlot(content, WIDTH - 116, HEIGHT - 144, 96, 92)
 
   frame.empty = content:CreateFontString(nil, "ARTWORK", "GameFontDisable")
-  frame.empty:SetPoint("CENTER", frame.plot, "CENTER")
-  frame.empty:SetWidth(PLOT_WIDTH - 40)
+  frame.empty:SetPoint("CENTER", frame.view.plot, "CENTER")
+  frame.empty:SetWidth(WIDTH - 160)
   frame.empty:SetText("No prices of this item in these dates. Search for it at the auction house, or choose a longer range.")
 
   local note = content:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
@@ -213,3 +223,108 @@ function ns.ShowGraph(itemID, days)
   end
   draw()
 end
+
+---------------------------------------------------------------------------------------------------
+-- Beside the tooltip at the auction house: the same graph, small, for the range last chosen in the
+-- window. Only while the auction house is open, the tooltip's owner is part of its window and the
+-- player is not in a fight.
+
+local function isSecret(value)
+  return issecretvalue and issecretvalue(value) or false
+end
+
+local function ownedByAuctionHouse(tooltip)
+  local house = AuctionHouseFrame
+  if not (house and house:IsShown()) then
+    return false
+  end
+  local owner = tooltip.GetOwner and tooltip:GetOwner()
+  for _ = 1, 30 do
+    if not owner then
+      return false
+    end
+    if owner == house then
+      return true
+    end
+    owner = owner.GetParent and owner:GetParent()
+  end
+  return false
+end
+
+local function createTip()
+  tip = CreateFrame("Frame", "ForeverAuctionsTooltipGraph", UIParent)
+  tip:SetSize(TIP_WIDTH + 70, TIP_HEIGHT + 44)
+  tip:SetFrameStrata("TOOLTIP")
+  tip:Hide()
+  local background = tip:CreateTexture(nil, "BACKGROUND")
+  background:SetAllPoints()
+  background:SetColorTexture(0.03, 0.03, 0.03, 0.92)
+  tip.title = tip:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+  tip.title:SetPoint("TOPLEFT", 8, -6)
+  tip.title:SetPoint("RIGHT", tip, "RIGHT", -8, 0)
+  tip.title:SetJustifyH("LEFT")
+  tip.view = createPlot(tip, TIP_WIDTH, TIP_HEIGHT, 62, 22)
+end
+
+function ns.HideTooltipGraph()
+  if tip then
+    tip:Hide()
+    tip.itemID = nil
+  end
+end
+
+-- Shows the small graph of an item beside a tooltip. Returns true if it is shown.
+function ns.ShowTooltipGraph(tooltip, itemID)
+  if not (ForeverAuctionsDB and ns.GetOption("tooltipGraph")) then
+    return false
+  end
+  if type(itemID) ~= "number" or isSecret(itemID) or (InCombatLockdown and InCombatLockdown()) then
+    return false
+  end
+  if not ownedByAuctionHouse(tooltip) or not ns.GraphData(itemID, current.days) then
+    ns.HideTooltipGraph()
+    return false
+  end
+  if not tip then
+    local ok = pcall(createTip)
+    if not ok then
+      tip = nil
+      return false
+    end
+  end
+  if not hooked[tooltip] then
+    hooked[tooltip] = true
+    tooltip:HookScript("OnHide", ns.HideTooltipGraph)
+    -- The tooltip is cleared before it shows something else; the item data comes after that.
+    pcall(tooltip.HookScript, tooltip, "OnTooltipCleared", ns.HideTooltipGraph)
+  end
+  tip.itemID = itemID
+  tip.title:SetText(string.format("Lowest price per day, %s", current.days and ("last " .. current.days .. " days") or "all days"))
+  drawPlot(tip.view, itemID, current.days)
+  tip:ClearAllPoints()
+  -- Beside the tooltip, on the side with room.
+  local right = tooltip:GetRight()
+  local screen = UIParent:GetRight()
+  if right and screen and right + tip:GetWidth() > screen then
+    tip:SetPoint("TOPRIGHT", tooltip, "TOPLEFT", -2, 0)
+  else
+    tip:SetPoint("TOPLEFT", tooltip, "TOPRIGHT", 2, 0)
+  end
+  tip:Show()
+  return true
+end
+
+function ns.TooltipGraphShown()
+  return tip ~= nil and tip:IsShown(), tip and tip.itemID
+end
+
+ns.OnOptionChanged(function(key, value)
+  if key == "tooltipGraph" and not value then
+    ns.HideTooltipGraph()
+  end
+end)
+
+local events = CreateFrame("Frame")
+ns.SafeRegister(events, "AUCTION_HOUSE_CLOSED")
+ns.SafeRegister(events, "PLAYER_REGEN_DISABLED")
+events:SetScript("OnEvent", ns.HideTooltipGraph)
