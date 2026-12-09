@@ -371,6 +371,9 @@ local function showRowMenu(owner, item)
   local known = info[item.id]
   MenuUtil.CreateContextMenu(owner, function(_, root)
     root:CreateTitle(known and known.name or ("Item " .. item.id))
+    root:CreateButton("Price graph", function()
+      ns.ShowGraph(item.id)
+    end)
     if known then
       root:CreateButton("Search at the auction house", function()
         ns.RunSearch(known.name)
@@ -547,6 +550,8 @@ local function createRow(parent)
   row:SetScript("OnMouseUp", function(self, mouseButton)
     if mouseButton == "RightButton" and self.item then
       showRowMenu(self, self.item)
+    elseif mouseButton == "LeftButton" and self.item then
+      ns.ShowGraph(self.item.id)
     end
   end)
   return row
@@ -824,7 +829,7 @@ local function createWindow()
   dealsButton:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText("Deals", 1, 1, 1)
-    GameTooltip:AddLine(string.format("Items whose latest price is at most %d%% of their average, with prices of at least %d days. Change the percentage in the settings. Right-click a row for more actions.",
+    GameTooltip:AddLine(string.format("Items whose latest price is at most %d%% of their average, with prices of at least %d days. Change the percentage in the settings. Click a row for its price graph, right-click it for more actions.",
       ns.GetOption("dealPercent"), DEAL_MIN_DAYS), nil, nil, nil, true)
     GameTooltip:Show()
   end)

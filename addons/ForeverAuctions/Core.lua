@@ -25,7 +25,7 @@ ns.DEFAULTS = {
 
 -- Lowest and highest value of the number options that have a range.
 ns.LIMITS = {
-  historyDays = { 3, 30 },
+  historyDays = { 3, 365 }, -- a year at most, for the price graph
   dealPercent = { 10, 95 },
   ledgerDays = { 7, 365 },
 }

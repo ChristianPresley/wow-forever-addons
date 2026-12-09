@@ -278,6 +278,24 @@ expect(ns.PostablePrice(14567) == 14500 and ns.PostablePrice(50) == 100, "withou
 C_AuctionHouse.SupportsCopperValues = supportsCopper
 expect(ns.PostablePrice(14567) == 14567, "with copper a price stays as it is")
 
+-- The price graph: the daily lows of an item in a range of dates.
+local today = math.floor(time() / 86400)
+ns.Prices()[12347] = { price = 300, seen = time(), days = { [today] = 300, [today - 3] = 200, [today - 20] = 500, [today - 60] = 100 } }
+local points, low, high, average = ns.GraphData(12347, 7)
+expect(points and #points == 2 and points[1].price == 200 and low == 200 and high == 300 and average == 250,
+  "the last 7 days hold two daily lows, the oldest first")
+points, low, high = ns.GraphData(12347, 30)
+expect(#points == 3 and high == 500, "the last 30 days hold three")
+points, low = ns.GraphData(12347, nil)
+expect(#points == 4 and low == 100, "all dates hold four")
+expect(ns.GraphData(769, 7) ~= nil and ns.GraphData(99999, 7) == nil, "an item without prices has no graph")
+T.slash("/fah", "graph 12347 30")
+expect(ForeverAuctionsGraphFrame and ForeverAuctionsGraphFrame:IsShown(), "/fah graph opens the graph window")
+T.slash("/fah", "graph")
+expect(T.printed("after /fah graph"), "/fah graph without an item says how to use it")
+ns.ShowGraph(99999, 0)
+ns.Prices()[12347] = nil
+
 -- Prices of items not seen for 90 days are deleted, unless the item has a price alert.
 ns.Prices()[12345] = { price = 10, seen = time() - 91 * 86400, days = {} }
 ns.Prices()[12346] = { price = 10, seen = time() - 91 * 86400, days = {} }
